@@ -1,0 +1,408 @@
+{
+  "generated_at": "2026-10-30T15:45:10Z",
+  "api_url": "https://bkrpulsy--kimodo-vrm-studio-l4-kimodostudioservice-fastapi-app.us-east.modal.run",
+  "swagger_url": "https://bkrpulsy--kimodo-vrm-studio-l4-kimodostudioservice-fastapi-app.us-east.modal.run/docs",
+  "redoc_url": "https://bkrpulsy--kimodo-vrm-studio-l4-kimodostudioservice-fastapi-app.us-east.modal.run/redoc",
+  "model_name": "Kimodo-SOMA-RP-v1.2",
+  "skeleton": "somaskel77",
+  "fps": 30,
+  "scenarios": [
+    {
+      "scenario_id": "test1_walk_stretch",
+      "title": "Test 1 : Marche fluide en courbe, arrêt, regard et étirement",
+      "description": "L'avatar marche le long d'une trajectoire courbe dans la pièce, s'arrête au centre, regarde autour de lui à gauche et à droite, puis étire les deux bras.",
+      "avatar_count": 1,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_024a48cd50c4071c",
+          "idempotent_reuse": true,
+          "inference_time_sec": 9.986,
+          "files": {
+            "bvh": "/test_outputs/test1_walk_stretch.bvh",
+            "npz": "/test_outputs/test1_walk_stretch.npz",
+            "vrm_json": "/test_outputs/test1_walk_stretch.json"
+          },
+          "audit": {
+            "n_frames": 180,
+            "duration_sec": 6.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 180,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 1.018925519261489e-06,
+              "mean_pos_err_m": 2.874393832424999e-07,
+              "max_rot_err_deg": 0.02965897102323204,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 7e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0026,
+              "right_foot": 0.0003
+            },
+            "root_start_m": [
+              -0.390500009059906,
+              0.9807000160217285,
+              1.7611000537872314
+            ],
+            "root_end_m": [
+              -0.1137000024318695,
+              0.9650999903678894,
+              0.13519999384880066
+            ],
+            "root_min_y_m": 0.8378,
+            "root_max_y_m": 1.0096,
+            "sha256": {
+              "bvh": "b3ff46eaa8b5cb3779984c3f19f6c7eff32e6db82f379cac6fe31b8329b263c7",
+              "npz": "2b1bab2b8a870e244f851f9c140992af53189b29a077e098117d40f8e29782b7",
+              "vrm_json": "a38b01fbb8f282cd658b7dcf91c0065e3bc5e37a8cc4c0382e3b0184dee63504"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "test2_sit_chair",
+      "title": "Test 2 : Approche de la chaise, assise (y=0.46m), pause et relevé",
+      "description": "L'avatar part de (0, 0, 1.5), marche vers la chaise à (0, 0, -0.65), s'assoit avec le bassin stabilisé sur l'assise (y=0.48m), reste assis, puis se relève.",
+      "avatar_count": 1,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_98837322005f8c44",
+          "idempotent_reuse": true,
+          "inference_time_sec": 10.509,
+          "files": {
+            "bvh": "/test_outputs/test2_sit_chair.bvh",
+            "npz": "/test_outputs/test2_sit_chair.npz",
+            "vrm_json": "/test_outputs/test2_sit_chair.json"
+          },
+          "audit": {
+            "n_frames": 240,
+            "duration_sec": 8.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 240,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 9.514497313544693e-07,
+              "mean_pos_err_m": 2.607475935194734e-07,
+              "max_rot_err_deg": 0.0383764744507715,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 7e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0069,
+              "right_foot": 0.0073
+            },
+            "root_start_m": [
+              0.000699999975040555,
+              0.9876000285148621,
+              1.4600000381469727
+            ],
+            "root_end_m": [
+              0.003700000001117587,
+              0.96670001745224,
+              -0.5160999894142151
+            ],
+            "root_min_y_m": 0.4734,
+            "root_max_y_m": 1.4746,
+            "sha256": {
+              "bvh": "a2362d6a3f20f53b0dbb2da5d45f6b1ea5f4ca436783b3a7a49608e04358d29f",
+              "npz": "b5c8145511a8b7b9852cc9921dee03b676c30ba1510a0ba513e8cea5b6f1b02d",
+              "vrm_json": "b37a9145a86baaff0a5508ef7d5dc6d790f38b016cdc82f9df88b65363ab9abc"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "test3_lie_bed",
+      "title": "Test 3 : Marche vers le lit (2.0, 0, 0), assise au bord et allongement sur le dos",
+      "description": "L'avatar marche jusqu'au lit à (2.0, 0, 0), s'assoit sur le rebord du matelas (y=0.50m), puis s'allonge sur le dos avec la tête sur l'oreiller.",
+      "avatar_count": 1,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_fccdb01bcf09a15c",
+          "idempotent_reuse": true,
+          "inference_time_sec": 11.694,
+          "files": {
+            "bvh": "/test_outputs/test3_lie_bed.bvh",
+            "npz": "/test_outputs/test3_lie_bed.npz",
+            "vrm_json": "/test_outputs/test3_lie_bed.json"
+          },
+          "audit": {
+            "n_frames": 240,
+            "duration_sec": 8.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 240,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 0.0001952744001924693,
+              "mean_pos_err_m": 9.07210025463659e-07,
+              "max_rot_err_deg": 0.04263914071384505,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 8e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0204,
+              "right_foot": 0.057
+            },
+            "root_start_m": [
+              0.19280000030994415,
+              0.9890999794006348,
+              0.7605999708175659
+            ],
+            "root_end_m": [
+              2.004499912261963,
+              0.5410000085830688,
+              -0.02239999920129776
+            ],
+            "root_min_y_m": 0.3034,
+            "root_max_y_m": 1.007,
+            "sha256": {
+              "bvh": "b20634d2547bd702bb1f88e086feafbbe0a303e06f13082b3d2517799ce3ce2b",
+              "npz": "d93d67a088763bc0502dc918b1568be30c1871757d357a41084d1ba1ad80664f",
+              "vrm_json": "1b5f643109146d3815b46e5b3a640e2237f03351cdcc807471886730eec4e4f9"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "test4_phone_call",
+      "title": "Test 4 : Saisie du smartphone sur le bureau (0.35, 0.76, -1.0), appel à l'oreille et repose",
+      "description": "L'avatar s'approche du bureau, tend la main droite vers le smartphone (0.35, 0.76, -1.0), le saisit, le porte à son oreille droite en parlant, puis le repose sur le bureau.",
+      "avatar_count": 1,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_d4ccdbec115c1cea",
+          "idempotent_reuse": false,
+          "inference_time_sec": 10.248,
+          "files": {
+            "bvh": "/test_outputs/test4_phone_call.bvh",
+            "npz": "/test_outputs/test4_phone_call.npz",
+            "vrm_json": "/test_outputs/test4_phone_call.json"
+          },
+          "audit": {
+            "n_frames": 210,
+            "duration_sec": 7.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 210,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 3.0137886962679304e-06,
+              "mean_pos_err_m": 2.151216415032465e-07,
+              "max_rot_err_deg": 0.03810468895071494,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 7e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0026,
+              "right_foot": 0.0001
+            },
+            "root_start_m": [
+              0.17960000038146973,
+              0.9979000091552734,
+              0.2655999958515167
+            ],
+            "root_end_m": [
+              0.3041999936103821,
+              0.9922000169754028,
+              -0.765500009059906
+            ],
+            "root_min_y_m": 0.8605,
+            "root_max_y_m": 1.0117,
+            "sha256": {
+              "bvh": "25837caf902b30266352a409b74480f58758425754bf99c0efe56030e8e98ae2",
+              "npz": "74db23ec32cba4ee6faca582618f790a1db5d103e1f2678346fe7a5f3146ed58",
+              "vrm_json": "4771ac88b8d73544d15dd73549bf7ace0a548d1e77e5238f84f44c2ab1a77e3d"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "test5_laptop_typing",
+      "title": "Test 5 : Travail au bureau assis et frappe au clavier sur l'ordinateur portable",
+      "description": "L'avatar est assis sur la chaise (0, 0.48, -0.65) face au bureau, pose les deux mains sur le clavier (±0.12, 0.78, -1.05) et tape activement en regardant l'écran.",
+      "avatar_count": 1,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_dfddf5ccfa5f01f3",
+          "idempotent_reuse": false,
+          "inference_time_sec": 7.557,
+          "files": {
+            "bvh": "/test_outputs/test5_laptop_typing.bvh",
+            "npz": "/test_outputs/test5_laptop_typing.npz",
+            "vrm_json": "/test_outputs/test5_laptop_typing.json"
+          },
+          "audit": {
+            "n_frames": 180,
+            "duration_sec": 6.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 180,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 1.990267914729711e-06,
+              "mean_pos_err_m": 2.3457871721025526e-07,
+              "max_rot_err_deg": 0.03786480753596756,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 8e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0172,
+              "right_foot": 0.0184
+            },
+            "root_start_m": [
+              0.0,
+              0.47999998927116394,
+              -0.6499999761581421
+            ],
+            "root_end_m": [
+              0.00139999995008111,
+              0.48420000076293945,
+              -0.646399974822998
+            ],
+            "root_min_y_m": 0.4459,
+            "root_max_y_m": 0.5239,
+            "sha256": {
+              "bvh": "5b95a54a35b13b5953254e1c77e871f7fd5dd2827ba7c9a81430306a27ac47ba",
+              "npz": "f8d0c293c94e23d0bd54e7089329581ba263d41a94efbaba2c47f9307a69697c",
+              "vrm_json": "c6db6c397a9a1305dbd4d8e5c2fd61174bd325ff03e0385d0019a2de3e060090"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "test6_multi_conversation",
+      "title": "Test 6 : Interaction multi-personnages (2 avatars indépendants face à face à 1.2m)",
+      "description": "Deux avatars distincts (Avatar A et Avatar B) générés par deux inférences Kimodo L4 séparées : ils marchent l'un vers l'autre jusqu'à 1.2m de distance face à face, se saluent de la main, puis échangent gestes de parole et hochements de tête d'écoute.",
+      "avatar_count": 2,
+      "status": "completed",
+      "tracks": [
+        {
+          "track_id": "avatar_a",
+          "job_id": "job_b8f7a60191da2351",
+          "idempotent_reuse": false,
+          "inference_time_sec": 9.614,
+          "files": {
+            "bvh": "/test_outputs/test6_avatar_a.bvh",
+            "npz": "/test_outputs/test6_avatar_a.npz",
+            "vrm_json": "/test_outputs/test6_avatar_a.json"
+          },
+          "audit": {
+            "n_frames": 210,
+            "duration_sec": 7.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 210,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 2.2141542358339812e-05,
+              "mean_pos_err_m": 8.201680312701124e-07,
+              "max_rot_err_deg": 0.03624984705180012,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 8e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0032,
+              "right_foot": 0.0091
+            },
+            "root_start_m": [
+              -1.4129999876022339,
+              0.9829999804496765,
+              0.5347999930381775
+            ],
+            "root_end_m": [
+              -0.576200008392334,
+              0.9405999779701233,
+              0.5098999738693237
+            ],
+            "root_min_y_m": 0.9011,
+            "root_max_y_m": 0.9844,
+            "sha256": {
+              "bvh": "85904f590e65975ecf92b3e9f6ecd8fd07ee4883f1243d9509080967b2b5315c",
+              "npz": "a273c1db634b1fec61d45e8cc0c402584222df0a91dda0ee5a9de6c71484d111",
+              "vrm_json": "27c8f46af5ce2eefb624154df54292727dee692268b013215e30de11b8ae70e5"
+            }
+          }
+        },
+        {
+          "track_id": "avatar_b",
+          "job_id": "job_60479ddd6aab19c4",
+          "idempotent_reuse": false,
+          "inference_time_sec": 9.8,
+          "files": {
+            "bvh": "/test_outputs/test6_avatar_b.bvh",
+            "npz": "/test_outputs/test6_avatar_b.npz",
+            "vrm_json": "/test_outputs/test6_avatar_b.json"
+          },
+          "audit": {
+            "n_frames": 210,
+            "duration_sec": 7.0,
+            "npz_allow_pickle_false_ok": true,
+            "bvh_fk_calibration": {
+              "passed": true,
+              "skeleton_kind": "soma77",
+              "n_frames": 210,
+              "n_joints": 77,
+              "has_synthetic_root": true,
+              "max_pos_err_m": 9.122392176374605e-06,
+              "mean_pos_err_m": 7.308614218500767e-07,
+              "max_rot_err_deg": 0.04377213135148793,
+              "hips_offset_double_counted": false
+            },
+            "max_quat_norm_err": 7e-07,
+            "mean_contact_foot_speed_m_s": {
+              "left_foot": 0.0009,
+              "right_foot": 0.0015
+            },
+            "root_start_m": [
+              1.4122999906539917,
+              0.927299976348877,
+              0.5365999937057495
+            ],
+            "root_end_m": [
+              0.5537999868392944,
+              0.965399980545044,
+              0.5288000106811523
+            ],
+            "root_min_y_m": 0.8988,
+            "root_max_y_m": 0.9719,
+            "sha256": {
+              "bvh": "df414290aad6b274ad5e27b05b8a8e96ffb2b282f97484f0ad8cc3f01699fef0",
+              "npz": "aaa758d32e510a6a01a3812ecf3e808d6c00cc3a472e2718667979109bf0b959",
+              "vrm_json": "63c4fb1043516ab9089b816122d0ae3d121142507263bf673300270328b3e208"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

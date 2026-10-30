@@ -1,0 +1,99 @@
+/**
+ * TypeScript interfaces for Kimodo VRM Studio motion payloads, scenarios, and telemetry.
+ */
+
+export interface InteractionEvent {
+  type: "grab" | "hold_ear" | "release" | "typing" | "sit" | "lie";
+  target_object: "smartphone" | "laptop" | "chair" | "bed" | "desk";
+  hand?: "left" | "right" | "both" | null;
+  start_frame: number;
+  end_frame: number;
+  target_position?: [number, number, number] | null;
+}
+
+export interface VrmMotionMetadata {
+  model_name: string;
+  skeleton: string;
+  fps: number;
+  n_frames: number;
+  duration_sec: number;
+  coordinate_system: string;
+  quaternion_order: string;
+  rotation_space: string;
+  source_neutral_hips_height_m: number;
+  finger_provenance?: string;
+  calibration_audit?: Record<string, unknown>;
+  provenance?: Record<string, unknown>;
+}
+
+export interface VrmMotionData {
+  schema_version: string;
+  metadata: VrmMotionMetadata;
+  bone_names: string[];
+  parent_indices: number[];
+  neutral_joints_m: [number, number, number][];
+  hips_position: [number, number, number][];
+  vrm_humanoid_quats: Record<string, [number, number, number, number][]>;
+  source_local_quats?: Record<string, [number, number, number, number][]>;
+  source_global_quats?: Record<string, [number, number, number, number][]>;
+  tracked_joint_positions_m?: Record<string, [number, number, number][]>;
+  foot_contacts?: {
+    left_heel: number[];
+    left_toe: number[];
+    right_heel: number[];
+    right_toe: number[];
+  };
+  interaction_events: InteractionEvent[];
+}
+
+export interface ScenarioTrackEntry {
+  track_id: "avatar_a" | "avatar_b";
+  job_id?: string;
+  files: {
+    bvh: string;
+    npz: string;
+    vrm_json: string;
+  };
+  audit?: Record<string, unknown>;
+}
+
+export interface ScenarioManifestEntry {
+  scenario_id: string;
+  title: string;
+  description: string;
+  avatar_count: number;
+  status: string;
+  tracks: ScenarioTrackEntry[];
+}
+
+export interface ScenariosManifest {
+  generated_at: string;
+  api_url: string;
+  swagger_url: string;
+  redoc_url: string;
+  model_name: string;
+  skeleton: string;
+  fps: number;
+  scenarios: ScenarioManifestEntry[];
+}
+
+export interface FrameTelemetry {
+  scenarioId: string;
+  frameIndex: number;
+  totalFrames: number;
+  timeSec: number;
+  avatarCount: number;
+  hipsWorldPosA: [number, number, number];
+  hipsWorldPosB?: [number, number, number] | null;
+  interAvatarDistM?: number | null;
+  rightHandWorldPosA: [number, number, number];
+  leftHandWorldPosA: [number, number, number];
+  leftFootWorldPosA: [number, number, number];
+  rightFootWorldPosA: [number, number, number];
+  smartphoneWorldPos: [number, number, number];
+  smartphoneAttachedToHand: boolean;
+  rightHandToPhoneDistM: number;
+  leftHandToKeyboardDistM: number;
+  rightHandToKeyboardDistM: number;
+  activeInteractions: string[];
+}

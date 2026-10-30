@@ -1,0 +1,37 @@
+# Secrets, credentials, and private state
+.env
+.env.*
+.local/
+*.pem
+*.key
+.modal.toml
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Heavy binary assets & generated test outputs (keep out of git)
+*.vrm
+*.glb
+*.gltf
+*.npz
+*.bvh
+*.mp4
+*.webm
+*.wav
+*.aac
+frontend/public/models/*.vrm
+frontend/public/test_outputs/*.npz
+frontend/public/test_outputs/*.bvh
+frontend/public/test_outputs/*.json
+!frontend/public/models/manifest.json
+!frontend/public/models/ATTRIBUTION.txt
+!frontend/public/test_outputs/scenarios_manifest.json

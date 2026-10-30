@@ -1,0 +1,9 @@
+[project]
+name = "kimodo-vrm-studio"
+version = "1.0.0"
+description = "Kimodo NVIDIA L4 Cloud Backend + Three.js VRM + Rapier3D Interactive Studio"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

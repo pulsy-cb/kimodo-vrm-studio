@@ -1,0 +1,12 @@
+Model Name: VRM1_Constraint_Twist_Sample.vrm
+Name in VRMC_vrm.meta: VRM1_Constraint_Twist_Sample
+Authors: pixiv Inc.
+Source Repository: https://github.com/vrm-c/vrm-specification
+Pinned Commit SHA: 94e82dd346fa6cf0337c4421728640e5252dd38e
+Direct Source URL: https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/samples/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm
+SHA-256: 12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2
+License URL: https://vrm.dev/licenses/1.0/
+allowRedistribution: true
+modification: allowModificationRedistribution
+creditNotation: unnecessary
+commercialUsage: corporation

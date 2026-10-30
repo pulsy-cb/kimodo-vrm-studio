@@ -1,0 +1,74 @@
+# Kimodo VRM Studio — NVIDIA L4 Cloud Motion & 3D VRM Physics Workbench
+
+Plateforme **End-to-End** de génération de mouvements 3D humains par diffusion (**NVIDIA Kimodo** `nv-tlabs/kimodo`, commit `e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954`) sur GPU **NVIDIA L4 (24 Go VRAM)** via **Modal**, couplée à un studio Web interactif **Three.js (`r180`) + `@pixiv/three-vrm` (`3.5.5`) + `@dimforge/rapier3d-compat`**.
+
+---
+
+## 1. Architecture Technique
+
+```
+kimodo-vrm-studio/
+├── backend/
+│   ├── modal_app.py        # Application Modal L4 + FastAPI (/health, /docs, /redoc, /api/v1/jobs/*)
+│   ├── schemas.py          # Schémas Pydantic v2 stricts (validation FPS=30, durées, quaternions unitaires)
+│   ├── soma77_data.py      # Squelettes exacts SOMA77 (77 os) et SMPLX22 (22 os) + rest poses
+│   ├── ik_adapter.py       # Solveur FK & IK analytique 2-os SOMA77 -> contraintes natives Kimodo
+│   └── vrm_export.py       # Export BVH standard_tpose, audit FK BVH-vs-NPZ (< 10 µm), export vrm_json
+├── frontend/
+│   ├── index.html          # Interface technique du studio 3D
+│   ├── public/
+│   │   ├── models/         # VRM1_Constraint_Twist_Sample.vrm (VRM Public License 1.0, redistribuable)
+│   │   └── test_outputs/   # Les 6 scénarios générés sur GPU L4 (.bvh, .npz, .json + scenarios_manifest.json)
+│   └── src/
+│       ├── main.ts                  # Scène Three.js, OrbitControls, TransformControls, Timeline & API Cloud
+│       ├── sceneProps.ts            # Mobilier métrique exact + monde physique Rapier3D
+│       ├── retargeter.ts            # KimodoVRMRetargeter (vrm_json + parseur .BVH direct, 1 ou 2 avatars)
+│       └── interactionController.ts # Solveur IK VRM 2-os, GrabManager smartphone, frappe clavier, assise/lit
+├── scripts/
+│   ├── fetch-vrm.mjs            # Téléchargement et audit SHA256/licence de l'avatar VRM 1.0
+│   ├── serve_studio.py          # Serveur loopback sécurisé (127.0.0.1:5192) + reverse-proxy Modal L4
+│   ├── start_public_tunnel.sh   # Démarrage autonome du serveur + tunnel Cloudflare (trycloudflare.com)
+│   └── stop_public_tunnel.sh    # Arrêt propre scopé par fichiers PID (.local/*.pid)
+└── tests/
+    ├── test_backend_units.py          # Tests unitaires pytest (schémas, IK SOMA77, calibration BVH/NPZ)
+    ├── run_all_scenarios.py           # Génération réelle et audit des 6 scénarios sur GPU Modal L4
+    └── verify_frontend_playwright.mjs # Vérification Playwright headless (6 scènes, IK, A->B->A seek, captures)
+```
+
+---
+
+## 2. Coordonnées Métriques de la Scène 3D
+
+| Objet (`THREE.Object3D.name`) | Position Monde `(x, y, z)` | Détails Cinématiques & Physiques |
+|---|---|---|
+| `Desk` (Bureau) | `(0.0, 0.0, -1.2)` | Plateau supérieur à `y = 0.75m`, collider fixe Rapier3D |
+| `Laptop` (Ordinateur portable) | `(0.0, 0.76, -1.1)` | Cibles clavier : main gauche `(-0.12, 0.78, -1.05)`, main droite `(0.12, 0.78, -1.05)` |
+| `Smartphone` | `(0.35, 0.76, -1.0)` | RigidBody cinématique Rapier3D + `GrabManager` (attachement `rightHand` + flexion doigts) |
+| `Chair` (Chaise) | `(0.0, 0.0, -0.65)` | Surface d'assise à `y = 0.46m`, orientée vers le bureau (`-Z`) |
+| `Bed` (Lit) | `(2.0, 0.0, 0.0)` | Surface du matelas à `y = 0.50m`, oreiller à `(2.0, 0.54, -0.72)` |
+
+---
+
+## 3. Commandes d'Exécution
+
+### Tests unitaires Backend (hors-ligne)
+```bash
+./.venv/bin/pytest tests/test_backend_units.py -v
+```
+
+### Déploiement Modal GPU L4 & Génération des 6 Scénarios
+```bash
+./.venv/bin/modal deploy backend/modal_app.py
+PYTHONPATH=. ./.venv/bin/python tests/run_all_scenarios.py
+```
+
+### Build Frontend & Lancement du Serveur + Tunnel Cloudflare
+```bash
+cd frontend && npm run build && cd ..
+./scripts/start_public_tunnel.sh
+```
+
+### Arrêt propre du Serveur & Tunnel
+```bash
+./scripts/stop_public_tunnel.sh
+```

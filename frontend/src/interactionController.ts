@@ -1,0 +1,595 @@
+/**
+ * Kinematic Interaction Controller, Two-Bone VRM IK Solver, Finger Postures & Rapier3D GrabManager.
+ *
+ * Guarantees deterministic, seek-invariant (`A -> B -> A`) behavior across all 6 scenarios:
+ * - Analytical 2-bone VRM limb IK (`solveVrmTwoBoneIk`) in world space with automatic spine lean assist
+ * - Chair (`y = 0.46m`) & Bed (`y = 0.50m`) seating/lying pelvis surface clamp + foot floor planting
+ * - Smartphone `GrabManager`: reaches `(0.35, 0.76, -1.0)`, attaches phone to `rightHand` with finger grip curl,
+ *   brings phone to right ear during `hold_ear`, and places phone back at `(0.35, 0.76, -1.0)` on release
+ * - Laptop keyboard typing: locks `leftHand` & `rightHand` onto `(-0.12, 0.78, -1.05)` & `(0.12, 0.78, -1.05)`
+ *   with procedural 10-finger keystroke micro-animation
+ * - Ground foot-lock & anti-penetration clamp
+ */
+
+import { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
+import * as THREE from "three";
+import type { AvatarSlot } from "./retargeter";
+import type { StudioProps } from "./sceneProps";
+import type { FrameTelemetry, InteractionEvent } from "./types";
+
+const RIGHT_FINGER_BONES: VRMHumanBoneName[] = [
+  VRMHumanBoneName.RightIndexProximal,
+  VRMHumanBoneName.RightIndexIntermediate,
+  VRMHumanBoneName.RightIndexDistal,
+  VRMHumanBoneName.RightMiddleProximal,
+  VRMHumanBoneName.RightMiddleIntermediate,
+  VRMHumanBoneName.RightMiddleDistal,
+  VRMHumanBoneName.RightRingProximal,
+  VRMHumanBoneName.RightRingIntermediate,
+  VRMHumanBoneName.RightRingDistal,
+  VRMHumanBoneName.RightLittleProximal,
+  VRMHumanBoneName.RightLittleIntermediate,
+  VRMHumanBoneName.RightLittleDistal,
+];
+
+const LEFT_FINGER_BONES: VRMHumanBoneName[] = [
+  VRMHumanBoneName.LeftIndexProximal,
+  VRMHumanBoneName.LeftIndexIntermediate,
+  VRMHumanBoneName.LeftIndexDistal,
+  VRMHumanBoneName.LeftMiddleProximal,
+  VRMHumanBoneName.LeftMiddleIntermediate,
+  VRMHumanBoneName.LeftMiddleDistal,
+  VRMHumanBoneName.LeftRingProximal,
+  VRMHumanBoneName.LeftRingIntermediate,
+  VRMHumanBoneName.LeftRingDistal,
+  VRMHumanBoneName.LeftLittleProximal,
+  VRMHumanBoneName.LeftLittleIntermediate,
+  VRMHumanBoneName.LeftLittleDistal,
+];
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge0 ? 1.0 : 0.0;
+  const t = Math.max(0.0, Math.min(1.0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3.0 - 2.0 * t);
+}
+
+/**
+ * Rotate a normalized VRM bone in world space so the vector `(childWorld - boneWorld)` aligns with `(desiredChildWorld - boneWorld)`.
+ */
+function rotateNormalizedBoneTowardWorldTarget(
+  vrm: VRM,
+  boneName: VRMHumanBoneName,
+  currentChildWorld: THREE.Vector3,
+  desiredChildWorld: THREE.Vector3,
+): void {
+  const node = vrm.humanoid.getNormalizedBoneNode(boneName);
+  if (!node || !node.parent) return;
+
+  const boneWorld = new THREE.Vector3();
+  node.getWorldPosition(boneWorld);
+
+  const curDir = currentChildWorld.clone().sub(boneWorld);
+  const desDir = desiredChildWorld.clone().sub(boneWorld);
+  if (curDir.lengthSq() < 1e-8 || desDir.lengthSq() < 1e-8) return;
+  curDir.normalize();
+  desDir.normalize();
+
+  const deltaWorldQuat = new THREE.Quaternion().setFromUnitVectors(curDir, desDir);
+  const curWorldQuat = new THREE.Quaternion();
+  node.getWorldQuaternion(curWorldQuat);
+
+  const parentWorldQuat = new THREE.Quaternion();
+  node.parent.getWorldQuaternion(parentWorldQuat);
+
+  const newWorldQuat = deltaWorldQuat.multiply(curWorldQuat);
+  node.quaternion.copy(parentWorldQuat.invert().multiply(newWorldQuat)).normalize();
+  node.updateMatrixWorld(true);
+}
+
+/**
+ * Analytical Two-Bone IK solver operating on VRM normalized humanoid bones (`upper`, `lower`, `end`).
+ */
+export function solveVrmTwoBoneIk(
+  vrm: VRM,
+  upperName: VRMHumanBoneName,
+  lowerName: VRMHumanBoneName,
+  endName: VRMHumanBoneName,
+  targetWorldPos: THREE.Vector3,
+  poleWorldPos: THREE.Vector3,
+  weight = 1.0,
+): void {
+  if (weight <= 0.001) return;
+
+  const upperNode = vrm.humanoid.getNormalizedBoneNode(upperName);
+  const lowerNode = vrm.humanoid.getNormalizedBoneNode(lowerName);
+  const endNode = vrm.humanoid.getNormalizedBoneNode(endName);
+  if (!upperNode || !lowerNode || !endNode) return;
+
+  vrm.scene.updateMatrixWorld(true);
+
+  const origin = new THREE.Vector3();
+  const midCur = new THREE.Vector3();
+  const endCur = new THREE.Vector3();
+  upperNode.getWorldPosition(origin);
+  lowerNode.getWorldPosition(midCur);
+  endNode.getWorldPosition(endCur);
+
+  const blendedTarget = endCur.clone().lerp(targetWorldPos, Math.min(1.0, Math.max(0.0, weight)));
+
+  const l1 = origin.distanceTo(midCur);
+  const l2 = midCur.distanceTo(endCur);
+  if (l1 < 1e-4 || l2 < 1e-4) return;
+
+  const maxReach = l1 + l2 - 1e-4;
+  const minReach = Math.abs(l1 - l2) + 1e-4;
+
+  const toTarget = blendedTarget.clone().sub(origin);
+  const rawDist = toTarget.length();
+  const clampedDist = Math.max(minReach, Math.min(maxReach, rawDist));
+  const dirUnit = rawDist > 1e-6 ? toTarget.clone().divideScalar(rawDist) : new THREE.Vector3(0, -1, 0);
+
+  // Compute orthogonal pole bend direction
+  const poleRel = poleWorldPos.clone().sub(origin);
+  const bend = poleRel.sub(dirUnit.clone().multiplyScalar(poleRel.dot(dirUnit)));
+  if (bend.lengthSq() < 1e-6) {
+    bend.set(0, 0, 1).sub(dirUnit.clone().multiplyScalar(dirUnit.z));
+  }
+  bend.normalize();
+
+  const along = (l1 * l1 - l2 * l2 + clampedDist * clampedDist) / (2.0 * clampedDist);
+  const perp = Math.sqrt(Math.max(0.0, l1 * l1 - along * along));
+
+  const desiredMid = origin
+    .clone()
+    .addScaledVector(dirUnit, along)
+    .addScaledVector(bend, perp);
+  const desiredEnd = origin.clone().addScaledVector(dirUnit, clampedDist);
+
+  // Step 1: Rotate upper bone toward desiredMid
+  rotateNormalizedBoneTowardWorldTarget(vrm, upperName, midCur, desiredMid);
+
+  // Re-read lower and end positions after upper bone rotation
+  lowerNode.getWorldPosition(midCur);
+  endNode.getWorldPosition(endCur);
+
+  // Step 2: Rotate lower bone toward desiredEnd
+  rotateNormalizedBoneTowardWorldTarget(vrm, lowerName, endCur, desiredEnd);
+
+  vrm.update(0);
+  vrm.scene.updateMatrixWorld(true);
+}
+
+/**
+ * Assist upper-body reach by gently leaning spine/chest and shifting hips if a hand target on a desk is beyond upright arm length.
+ */
+function assistUpperBodyReach(
+  vrm: VRM,
+  upperArmName: VRMHumanBoneName,
+  lowerArmName: VRMHumanBoneName,
+  handName: VRMHumanBoneName,
+  targetWorldPos: THREE.Vector3,
+  weight: number,
+): void {
+  if (weight <= 0.01) return;
+  const upperNode = vrm.humanoid.getNormalizedBoneNode(upperArmName);
+  const lowerNode = vrm.humanoid.getNormalizedBoneNode(lowerArmName);
+  const handNode = vrm.humanoid.getNormalizedBoneNode(handName);
+  const hipsNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spineNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const chestNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+  if (!upperNode || !lowerNode || !handNode || !hipsNode) return;
+
+  vrm.scene.updateMatrixWorld(true);
+  const shPos = new THREE.Vector3();
+  const elPos = new THREE.Vector3();
+  const wrPos = new THREE.Vector3();
+  upperNode.getWorldPosition(shPos);
+  lowerNode.getWorldPosition(elPos);
+  handNode.getWorldPosition(wrPos);
+
+  const armLen = shPos.distanceTo(elPos) + elPos.distanceTo(wrPos);
+  const dist = shPos.distanceTo(targetWorldPos);
+  if (dist <= armLen * 0.96) return;
+
+  // Pitch spine & chest slightly forward toward target
+  const leanAngle = Math.min(0.42, (dist - armLen * 0.92) * 1.4) * weight;
+  const leanQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), leanAngle * 0.5);
+  if (spineNode) spineNode.quaternion.multiply(leanQuat).normalize();
+  if (chestNode) chestNode.quaternion.multiply(leanQuat).normalize();
+  vrm.update(0);
+  vrm.scene.updateMatrixWorld(true);
+
+  upperNode.getWorldPosition(shPos);
+  const remDist = shPos.distanceTo(targetWorldPos);
+  if (remDist > armLen * 0.96) {
+    const shift = targetWorldPos
+      .clone()
+      .sub(shPos)
+      .normalize()
+      .multiplyScalar((remDist - armLen * 0.94) * weight);
+    hipsNode.position.add(shift);
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+  }
+}
+
+function applyRightHandGripCurl(vrm: VRM, strength: number): void {
+  if (strength <= 0.01) return;
+  const curlAngle = -1.05 * strength;
+  const qCurl = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), curlAngle);
+  for (const bName of RIGHT_FINGER_BONES) {
+    const node = vrm.humanoid.getNormalizedBoneNode(bName);
+    if (node) {
+      node.quaternion.slerp(qCurl, strength);
+    }
+  }
+  const thumbProx = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightThumbProximal);
+  const thumbDist = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightThumbDistal);
+  const qThumb = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35 * strength, -0.55 * strength, -0.35 * strength));
+  if (thumbProx) thumbProx.quaternion.slerp(qThumb, strength);
+  if (thumbDist) thumbDist.quaternion.slerp(qThumb, strength);
+}
+
+function applyTypingFingerAnimation(vrm: VRM, frameIdx: number, strength: number): void {
+  if (strength <= 0.01) return;
+  const t = frameIdx * 0.45;
+  RIGHT_FINGER_BONES.forEach((bName, i) => {
+    const node = vrm.humanoid.getNormalizedBoneNode(bName);
+    if (!node) return;
+    const fingerIdx = Math.floor(i / 3);
+    const wave = Math.sin(t + fingerIdx * 1.55) * 0.28 - 0.48;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), wave * strength);
+    node.quaternion.slerp(q, strength);
+  });
+  LEFT_FINGER_BONES.forEach((bName, i) => {
+    const node = vrm.humanoid.getNormalizedBoneNode(bName);
+    if (!node) return;
+    const fingerIdx = Math.floor(i / 3);
+    const wave = -Math.sin(t * 1.07 + fingerIdx * 1.35 + 0.8) * 0.28 + 0.48;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), wave * strength);
+    node.quaternion.slerp(q, strength);
+  });
+}
+
+export class InteractionController {
+  public applyFrameInteractions(
+    scenarioId: string,
+    slotA: AvatarSlot,
+    slotB: AvatarSlot | null,
+    frameIdx: number,
+    props: StudioProps,
+    ikEnabled: boolean,
+  ): FrameTelemetry {
+    const vrmA = slotA.vrm;
+    const motionA = slotA.motion;
+    const events: InteractionEvent[] = motionA?.interaction_events || [];
+    const activeInteractions: string[] = [];
+
+    // Default smartphone state: resting on desk at gizmo target `right_hand_phone` (default 0.35, 0.76, -1.0)
+    const phoneDeskTarget = props.gizmoTargets.right_hand_phone.position.clone();
+    const kbLeftTarget = props.gizmoTargets.left_hand_kb.position.clone();
+    const kbRightTarget = props.gizmoTargets.right_hand_kb.position.clone();
+    const chairSeatTarget = props.gizmoTargets.chair_seat.position.clone();
+    const bedCenterTarget = props.gizmoTargets.bed_center.position.clone();
+
+    let smartphoneAttached = false;
+    let isSittingOrLying = false;
+
+    if (ikEnabled && motionA) {
+      const hipsNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+
+      // 1. Evaluate `sit` and `lie` furniture interactions
+      for (const ev of events) {
+        if (ev.type === "sit" && frameIdx >= ev.start_frame - 10 && frameIdx <= ev.end_frame + 10) {
+          const wIn = smoothstep(ev.start_frame - 10, ev.start_frame + 8, frameIdx);
+          const wOut = 1.0 - smoothstep(ev.end_frame - 8, ev.end_frame + 10, frameIdx);
+          const wSit = wIn * wOut;
+          if (wSit > 0.01 && hipsNode) {
+            isSittingOrLying = true;
+            activeInteractions.push(`sit:${ev.target_object}(w=${wSit.toFixed(2)})`);
+            const targetPos =
+              ev.target_object === "chair"
+                ? chairSeatTarget
+                : new THREE.Vector3(
+                    ev.target_position?.[0] ?? 1.68,
+                    ev.target_position?.[1] ?? 0.50,
+                    ev.target_position?.[2] ?? 0.0,
+                  );
+
+            hipsNode.position.lerp(targetPos, wSit * 0.92);
+            vrmA.update(0);
+            vrmA.scene.updateMatrixWorld(true);
+
+            // Plant both feet cleanly on floor in front of chair/bed
+            if (ev.target_object === "chair") {
+              const lFootGoal = new THREE.Vector3(targetPos.x + 0.11, slotA.restFootY, targetPos.z - 0.30);
+              const rFootGoal = new THREE.Vector3(targetPos.x - 0.11, slotA.restFootY, targetPos.z - 0.30);
+              const lKneePole = new THREE.Vector3(targetPos.x + 0.12, targetPos.y + 0.12, targetPos.z - 0.55);
+              const rKneePole = new THREE.Vector3(targetPos.x - 0.12, targetPos.y + 0.12, targetPos.z - 0.55);
+              solveVrmTwoBoneIk(
+                vrmA,
+                VRMHumanBoneName.LeftUpperLeg,
+                VRMHumanBoneName.LeftLowerLeg,
+                VRMHumanBoneName.LeftFoot,
+                lFootGoal,
+                lKneePole,
+                wSit,
+              );
+              solveVrmTwoBoneIk(
+                vrmA,
+                VRMHumanBoneName.RightUpperLeg,
+                VRMHumanBoneName.RightLowerLeg,
+                VRMHumanBoneName.RightFoot,
+                rFootGoal,
+                rKneePole,
+                wSit,
+              );
+            }
+          }
+        } else if (ev.type === "lie" && frameIdx >= ev.start_frame - 12 && frameIdx <= ev.end_frame) {
+          const wLie = smoothstep(ev.start_frame - 12, ev.start_frame + 12, frameIdx);
+          if (wLie > 0.01 && hipsNode) {
+            isSittingOrLying = true;
+            activeInteractions.push(`lie:bed(w=${wLie.toFixed(2)})`);
+            // Clamp pelvis onto mattress surface (y >= 0.53m) at bedCenterTarget
+            const liePos = new THREE.Vector3(bedCenterTarget.x, Math.max(0.53, bedCenterTarget.y), bedCenterTarget.z);
+            hipsNode.position.lerp(liePos, wLie * 0.95);
+            // Ensure supine pitch so torso & head rest horizontally along -Z toward the pillow at z=-0.72
+            const supineQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI * 0.47, 0, 0));
+            hipsNode.quaternion.slerp(supineQuat, wLie * 0.88);
+            vrmA.update(0);
+            vrmA.scene.updateMatrixWorld(true);
+          }
+        }
+      }
+
+      // 2. Evaluate `grab`, `hold_ear`, and `release` for Smartphone (`test4_phone_call`)
+      const grabEv = events.find((e) => e.type === "grab" && e.target_object === "smartphone");
+      const earEv = events.find((e) => e.type === "hold_ear" && e.target_object === "smartphone");
+
+      if (grabEv) {
+        const reachStart = grabEv.start_frame - 18;
+        const grabFrame = grabEv.start_frame;
+        const releaseFrame = grabEv.end_frame;
+        const retractEnd = grabEv.end_frame + 18;
+
+        // Compute ear target in world space relative to current VRM Head bone
+        const headNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+        const headWorld = new THREE.Vector3(0.25, 1.48, -0.62);
+        const headQuat = new THREE.Quaternion();
+        if (headNode) {
+          headNode.getWorldPosition(headWorld);
+          headNode.getWorldQuaternion(headQuat);
+        }
+        // Right ear offset in character head space (-X is character's right side)
+        const earOffset = new THREE.Vector3(-0.11, -0.02, 0.03).applyQuaternion(headQuat);
+        const earWorldTarget = headWorld.clone().add(earOffset);
+
+        let rightHandTarget: THREE.Vector3 | null = null;
+        let ikWeight = 0.0;
+        let gripStrength = 0.0;
+
+        if (frameIdx >= reachStart && frameIdx < grabFrame) {
+          // Reaching from current hand pose toward smartphone on desk
+          ikWeight = smoothstep(reachStart, grabFrame, frameIdx);
+          rightHandTarget = phoneDeskTarget.clone();
+          gripStrength = ikWeight * 0.7;
+          activeInteractions.push(`reach:smartphone(w=${ikWeight.toFixed(2)})`);
+        } else if (frameIdx >= grabFrame && frameIdx <= releaseFrame) {
+          smartphoneAttached = true;
+          ikWeight = 1.0;
+          gripStrength = 1.0;
+
+          const earStart = earEv ? earEv.start_frame : grabFrame + 25;
+          const earEnd = earEv ? earEv.end_frame : releaseFrame - 20;
+
+          if (frameIdx < earStart) {
+            const alpha = smoothstep(grabFrame, earStart, frameIdx);
+            rightHandTarget = phoneDeskTarget.clone().lerp(earWorldTarget, alpha);
+            activeInteractions.push("lift:smartphone_to_ear");
+          } else if (frameIdx <= earEnd) {
+            rightHandTarget = earWorldTarget.clone();
+            activeInteractions.push("hold_ear:smartphone");
+          } else {
+            const alpha = smoothstep(earEnd, releaseFrame, frameIdx);
+            rightHandTarget = earWorldTarget.clone().lerp(phoneDeskTarget, alpha);
+            activeInteractions.push("place_down:smartphone");
+          }
+        } else if (frameIdx > releaseFrame && frameIdx <= retractEnd) {
+          ikWeight = 1.0 - smoothstep(releaseFrame, retractEnd, frameIdx);
+          rightHandTarget = phoneDeskTarget.clone();
+          gripStrength = ikWeight * 0.5;
+          activeInteractions.push(`release:smartphone(w=${ikWeight.toFixed(2)})`);
+        }
+
+        if (rightHandTarget && ikWeight > 0.005) {
+          assistUpperBodyReach(
+            vrmA,
+            VRMHumanBoneName.RightUpperArm,
+            VRMHumanBoneName.RightLowerArm,
+            VRMHumanBoneName.RightHand,
+            rightHandTarget,
+            ikWeight,
+          );
+          const rElbowPole = new THREE.Vector3(rightHandTarget.x + 0.25, rightHandTarget.y - 0.12, rightHandTarget.z + 0.25);
+          solveVrmTwoBoneIk(
+            vrmA,
+            VRMHumanBoneName.RightUpperArm,
+            VRMHumanBoneName.RightLowerArm,
+            VRMHumanBoneName.RightHand,
+            rightHandTarget,
+            rElbowPole,
+            ikWeight,
+          );
+          applyRightHandGripCurl(vrmA, gripStrength);
+          vrmA.update(0);
+          vrmA.scene.updateMatrixWorld(true);
+        }
+      }
+
+      // 3. Evaluate `typing` on Laptop keyboard (`test5_laptop_typing`)
+      const typingEv = events.find((e) => e.type === "typing" && e.target_object === "laptop");
+      if (typingEv && frameIdx >= typingEv.start_frame - 15 && frameIdx <= typingEv.end_frame + 15) {
+        const wIn = smoothstep(typingEv.start_frame - 15, typingEv.start_frame + 5, frameIdx);
+        const wOut = 1.0 - smoothstep(typingEv.end_frame - 5, typingEv.end_frame + 15, frameIdx);
+        const wType = wIn * wOut;
+        if (wType > 0.01) {
+          activeInteractions.push(`typing:laptop(w=${wType.toFixed(2)})`);
+          // Subtle lateral key-reach oscillation (+/- 6mm) around keyboard target coordinates
+          const lOsc = new THREE.Vector3(
+            Math.sin(frameIdx * 0.35) * 0.006,
+            Math.abs(Math.cos(frameIdx * 0.7)) * 0.004,
+            Math.cos(frameIdx * 0.25) * 0.005,
+          );
+          const rOsc = new THREE.Vector3(
+            Math.cos(frameIdx * 0.38) * 0.006,
+            Math.abs(Math.sin(frameIdx * 0.65)) * 0.004,
+            Math.sin(frameIdx * 0.29) * 0.005,
+          );
+          const lGoal = kbLeftTarget.clone().add(lOsc);
+          const rGoal = kbRightTarget.clone().add(rOsc);
+
+          assistUpperBodyReach(
+            vrmA,
+            VRMHumanBoneName.LeftUpperArm,
+            VRMHumanBoneName.LeftLowerArm,
+            VRMHumanBoneName.LeftHand,
+            lGoal,
+            wType,
+          );
+          assistUpperBodyReach(
+            vrmA,
+            VRMHumanBoneName.RightUpperArm,
+            VRMHumanBoneName.RightLowerArm,
+            VRMHumanBoneName.RightHand,
+            rGoal,
+            wType,
+          );
+
+          const lPole = new THREE.Vector3(lGoal.x - 0.25, lGoal.y - 0.12, lGoal.z + 0.28);
+          const rPole = new THREE.Vector3(rGoal.x + 0.25, rGoal.y - 0.12, rGoal.z + 0.28);
+          solveVrmTwoBoneIk(
+            vrmA,
+            VRMHumanBoneName.LeftUpperArm,
+            VRMHumanBoneName.LeftLowerArm,
+            VRMHumanBoneName.LeftHand,
+            lGoal,
+            lPole,
+            wType,
+          );
+          solveVrmTwoBoneIk(
+            vrmA,
+            VRMHumanBoneName.RightUpperArm,
+            VRMHumanBoneName.RightLowerArm,
+            VRMHumanBoneName.RightHand,
+            rGoal,
+            rPole,
+            wType,
+          );
+          applyTypingFingerAnimation(vrmA, frameIdx, wType);
+          vrmA.update(0);
+          vrmA.scene.updateMatrixWorld(true);
+        }
+      }
+
+      // 4. Floor anti-penetration clamp on standing/walking frames
+      if (!isSittingOrLying && hipsNode) {
+        const lFootNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftFoot);
+        const rFootNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightFoot);
+        const lfPos = new THREE.Vector3();
+        const rfPos = new THREE.Vector3();
+        if (lFootNode && rFootNode) {
+          lFootNode.getWorldPosition(lfPos);
+          rFootNode.getWorldPosition(rfPos);
+          const minFootY = Math.min(lfPos.y, rfPos.y);
+          const floorClearance = 0.035;
+          if (minFootY < floorClearance) {
+            hipsNode.position.y += floorClearance - minFootY;
+            vrmA.update(0);
+            vrmA.scene.updateMatrixWorld(true);
+          }
+        }
+      }
+    }
+
+    // 5. Update Smartphone transform & Rapier3D RigidBody deterministically (`GrabManager`)
+    const rHandNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
+    const lHandNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
+    const lFootNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftFoot);
+    const rFootNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightFoot);
+    const hipsNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+
+    const rHandWorld = new THREE.Vector3();
+    const lHandWorld = new THREE.Vector3();
+    const lFootWorld = new THREE.Vector3();
+    const rFootWorld = new THREE.Vector3();
+    const hipsWorldA = new THREE.Vector3();
+    const rHandQuat = new THREE.Quaternion();
+
+    if (rHandNodeA) {
+      rHandNodeA.getWorldPosition(rHandWorld);
+      rHandNodeA.getWorldQuaternion(rHandQuat);
+    }
+    if (lHandNodeA) lHandNodeA.getWorldPosition(lHandWorld);
+    if (lFootNodeA) lFootNodeA.getWorldPosition(lFootWorld);
+    if (rFootNodeA) rFootNodeA.getWorldPosition(rFootWorld);
+    if (hipsNodeA) hipsNodeA.getWorldPosition(hipsWorldA);
+
+    if (smartphoneAttached && rHandNodeA) {
+      props.smartphoneMesh.position.copy(rHandWorld);
+      props.smartphoneMesh.quaternion.copy(rHandQuat);
+    } else {
+      props.smartphoneMesh.position.copy(phoneDeskTarget);
+      props.smartphoneMesh.quaternion.copy(props.smartphoneRestWorldQuat);
+    }
+    props.smartphoneMesh.updateMatrixWorld(true);
+
+    props.smartphoneBody.setNextKinematicTranslation({
+      x: props.smartphoneMesh.position.x,
+      y: props.smartphoneMesh.position.y,
+      z: props.smartphoneMesh.position.z,
+    });
+    props.physicsWorld.step();
+
+    // 6. Compute Avatar B telemetry if active (Scenario 6)
+    let hipsWorldB: [number, number, number] | null = null;
+    let interAvatarDistM: number | null = null;
+    if (slotB && slotB.vrm.scene.visible) {
+      const hipsNodeB = slotB.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+      if (hipsNodeB) {
+        const hb = new THREE.Vector3();
+        hipsNodeB.getWorldPosition(hb);
+        hipsWorldB = [Number(hb.x.toFixed(3)), Number(hb.y.toFixed(3)), Number(hb.z.toFixed(3))];
+        interAvatarDistM = Number(Math.hypot(hipsWorldA.x - hb.x, hipsWorldA.z - hb.z).toFixed(3));
+      }
+    }
+
+    const nFrames = motionA?.metadata.n_frames || 1;
+    const fps = motionA?.metadata.fps || 30;
+
+    return {
+      scenarioId,
+      frameIndex: frameIdx,
+      totalFrames: nFrames,
+      timeSec: Number((frameIdx / fps).toFixed(2)),
+      avatarCount: slotB && slotB.vrm.scene.visible ? 2 : 1,
+      hipsWorldPosA: [Number(hipsWorldA.x.toFixed(3)), Number(hipsWorldA.y.toFixed(3)), Number(hipsWorldA.z.toFixed(3))],
+      hipsWorldPosB: hipsWorldB,
+      interAvatarDistM,
+      rightHandWorldPosA: [Number(rHandWorld.x.toFixed(3)), Number(rHandWorld.y.toFixed(3)), Number(rHandWorld.z.toFixed(3))],
+      leftHandWorldPosA: [Number(lHandWorld.x.toFixed(3)), Number(lHandWorld.y.toFixed(3)), Number(lHandWorld.z.toFixed(3))],
+      leftFootWorldPosA: [Number(lFootWorld.x.toFixed(3)), Number(lFootWorld.y.toFixed(3)), Number(lFootWorld.z.toFixed(3))],
+      rightFootWorldPosA: [Number(rFootWorld.x.toFixed(3)), Number(rFootWorld.y.toFixed(3)), Number(rFootWorld.z.toFixed(3))],
+      smartphoneWorldPos: [
+        Number(props.smartphoneMesh.position.x.toFixed(3)),
+        Number(props.smartphoneMesh.position.y.toFixed(3)),
+        Number(props.smartphoneMesh.position.z.toFixed(3)),
+      ],
+      smartphoneAttachedToHand: smartphoneAttached,
+      rightHandToPhoneDistM: Number(rHandWorld.distanceTo(props.smartphoneMesh.position).toFixed(4)),
+      leftHandToKeyboardDistM: Number(lHandWorld.distanceTo(kbLeftTarget).toFixed(4)),
+      rightHandToKeyboardDistM: Number(rHandWorld.distanceTo(kbRightTarget).toFixed(4)),
+      activeInteractions,
+    };
+  }
+}

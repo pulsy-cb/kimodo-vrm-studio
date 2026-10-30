@@ -1,0 +1,715 @@
+/**
+ * Main Entry Point for Kimodo VRM Studio (Three.js r180 + @pixiv/three-vrm + Rapier3D).
+ */
+
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { InteractionController } from "./interactionController";
+import {
+  AvatarSlot,
+  KimodoVRMRetargeter,
+  loadVrmAvatar,
+  parseBvhToVrmMotionData,
+} from "./retargeter";
+import { createStudioRoomAndPhysics, StudioProps } from "./sceneProps";
+import type {
+  FrameTelemetry,
+  ScenarioManifestEntry,
+  ScenariosManifest,
+  VrmMotionData,
+} from "./types";
+
+declare global {
+  interface Window {
+    __KIMODO_STUDIO__?: {
+      ready: boolean;
+      currentScenarioId: string;
+      currentMode: "vrm_json" | "bvh";
+      loadScenario: (scenarioId: string, mode?: "vrm_json" | "bvh") => Promise<void>;
+      seekToFrame: (frameIdx: number) => FrameTelemetry | null;
+      setPlaying: (playing: boolean) => void;
+      resetToTPose: () => void;
+      getTelemetry: () => FrameTelemetry | null;
+      getPayloadPreview: () => Record<string, unknown>;
+      setGizmoPosition: (targetKey: string, x: number, y: number, z: number) => void;
+      setCameraPreset: (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => void;
+    };
+  }
+}
+
+const DEFAULT_VRM_URL = "/models/VRM1_Constraint_Twist_Sample.vrm";
+
+async function bootstrapStudio(): Promise<void> {
+  const canvas = document.getElementById("three-canvas") as HTMLCanvasElement;
+  const canvasWrap = document.getElementById("canvas-wrap") as HTMLElement;
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0f16);
+  scene.fog = new THREE.FogExp2(0x0b0f16, 0.045);
+
+  const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.05, 50);
+  camera.position.set(-1.35, 1.65, 2.35);
+
+  const orbit = new OrbitControls(camera, renderer.domElement);
+  orbit.enableDamping = true;
+  orbit.dampingFactor = 0.08;
+  orbit.target.set(0.2, 0.85, -0.35);
+  orbit.update();
+
+  // Studio Lighting
+  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95);
+  hemiLight.position.set(0, 5, 0);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+  keyLight.position.set(-2.5, 4.5, 2.8);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 14;
+  const d = 3.6;
+  keyLight.shadow.camera.left = -d;
+  keyLight.shadow.camera.right = d;
+  keyLight.shadow.camera.top = d;
+  keyLight.shadow.camera.bottom = -d;
+  keyLight.shadow.bias = -0.0005;
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x79c0ff, 0.65);
+  rimLight.position.set(3.2, 2.6, -2.5);
+  scene.add(rimLight);
+
+  // Resize handling
+  const updateViewportSize = () => {
+    const w = Math.max(320, canvasWrap.clientWidth);
+    const h = Math.max(240, canvasWrap.clientHeight);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  };
+  window.addEventListener("resize", updateViewportSize);
+  updateViewportSize();
+
+  // Build 3D Room, Metric Grid, Props & Rapier3D World
+  const props: StudioProps = await createStudioRoomAndPhysics(scene);
+
+  // TransformControls for interactive 3D targets
+  const transformControls = new TransformControls(camera, renderer.domElement);
+  transformControls.setSize(0.65);
+  transformControls.addEventListener("dragging-changed", (event) => {
+    orbit.enabled = !event.value;
+  });
+  const tcHelper = transformControls.getHelper();
+  scene.add(tcHelper);
+
+  // Load Avatar A and Avatar B (both using redistributable VRM 1.0 sample, Avatar B subtly tinted warm coral)
+  const loadedA = await loadVrmAvatar(DEFAULT_VRM_URL);
+  const loadedB = await loadVrmAvatar(DEFAULT_VRM_URL, 0xff9b71);
+  scene.add(loadedA.vrm.scene);
+  scene.add(loadedB.vrm.scene);
+  loadedB.vrm.scene.visible = false;
+
+  const createAvatarSlot = (
+    id: "avatar_a" | "avatar_b",
+    loaded: { vrm: typeof loadedA.vrm; restHipsY: number; restFootY: number },
+    lineColor: number,
+  ): AvatarSlot => {
+    const debugSkeletonGroup = new THREE.Group();
+    debugSkeletonGroup.name = `DebugSkeleton_${id}`;
+    scene.add(debugSkeletonGroup);
+
+    const trajectoryLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineBasicMaterial({ color: lineColor }),
+    );
+    trajectoryLine.name = `Trajectory_${id}`;
+    scene.add(trajectoryLine);
+
+    return {
+      id,
+      vrm: loaded.vrm,
+      restHipsY: loaded.restHipsY,
+      restFootY: loaded.restFootY,
+      motion: null,
+      debugSkeletonGroup,
+      trajectoryLine,
+    };
+  };
+
+  const slotA = createAvatarSlot("avatar_a", loadedA, 0x58a6ff);
+  const slotB = createAvatarSlot("avatar_b", loadedB, 0xf78166);
+
+  const retargeter = new KimodoVRMRetargeter();
+  const interactionController = new InteractionController();
+
+  // UI Elements
+  const scenarioSelect = document.getElementById("scenario-select") as HTMLSelectElement;
+  const scenarioDesc = document.getElementById("scenario-description") as HTMLElement;
+  const btnReloadScenario = document.getElementById("btn-reload-scenario") as HTMLButtonElement;
+  const btnLoadBvhMode = document.getElementById("btn-load-bvh-mode") as HTMLButtonElement;
+  const downloadLinksBar = document.getElementById("download-links-bar") as HTMLElement;
+  const avatarCountBadge = document.getElementById("avatar-count-badge") as HTMLElement;
+  const vrmFileInput = document.getElementById("vrm-file-input") as HTMLInputElement;
+  const btnResetPose = document.getElementById("btn-reset-pose") as HTMLButtonElement;
+
+  const chkDebugSkeleton = document.getElementById("chk-debug-skeleton") as HTMLInputElement;
+  const chkTrajectory = document.getElementById("chk-trajectory") as HTMLInputElement;
+  const chkIkEnabled = document.getElementById("chk-ik-enabled") as HTMLInputElement;
+  const chkGizmos = document.getElementById("chk-gizmos") as HTMLInputElement;
+
+  const gizmoTargetSelect = document.getElementById("gizmo-target-select") as HTMLSelectElement;
+  const gizmoCoordsReadout = document.getElementById("gizmo-coords-readout") as HTMLElement;
+  const genModelSelect = document.getElementById("gen-model-select") as HTMLSelectElement;
+  const genPromptInput = document.getElementById("gen-prompt-input") as HTMLTextAreaElement;
+  const genStepsInput = document.getElementById("gen-steps-input") as HTMLInputElement;
+  const genCfgInput = document.getElementById("gen-cfg-input") as HTMLInputElement;
+  const genSeedInput = document.getElementById("gen-seed-input") as HTMLInputElement;
+  const apiTokenInput = document.getElementById("api-token-input") as HTMLInputElement;
+  const btnGenerateCloud = document.getElementById("btn-generate-cloud") as HTMLButtonElement;
+  const jobLogBox = document.getElementById("job-log-box") as HTMLElement;
+
+  const btnPlayPause = document.getElementById("btn-play-pause") as HTMLButtonElement;
+  const btnStepPrev = document.getElementById("btn-step-prev") as HTMLButtonElement;
+  const btnStepNext = document.getElementById("btn-step-next") as HTMLButtonElement;
+  const speedSelect = document.getElementById("speed-select") as HTMLSelectElement;
+  const timelineSlider = document.getElementById("timeline-slider") as HTMLInputElement;
+  const frameReadout = document.getElementById("frame-readout") as HTMLElement;
+  const hudMetrics = document.getElementById("hud-metrics") as HTMLElement;
+  const healthPill = document.getElementById("backend-health-pill") as HTMLElement;
+  const smplxPill = document.getElementById("smplx-capability-pill") as HTMLElement;
+  const swaggerLink = document.getElementById("swagger-link") as HTMLAnchorElement;
+
+  // Playback State
+  let manifest: ScenariosManifest | null = null;
+  let currentScenarioId = "test1_walk_stretch";
+  let currentMode: "vrm_json" | "bvh" = "vrm_json";
+  let isPlaying = true;
+  let playbackSpeed = 1.0;
+  let currentFrameFloat = 0.0;
+  let currentFrameInt = 0;
+  let totalFrames = 180;
+  let lastTelemetry: FrameTelemetry | null = null;
+  let apiBaseUrl = "/api";
+
+  const updateGizmoBinding = () => {
+    const key = gizmoTargetSelect.value;
+    const mesh = props.gizmoTargets[key];
+    if (mesh && chkGizmos.checked) {
+      transformControls.attach(mesh);
+      tcHelper.visible = true;
+      const p = mesh.position;
+      gizmoCoordsReadout.textContent = `Cible [${key}]: [${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)}] m`;
+    } else {
+      transformControls.detach();
+      tcHelper.visible = false;
+    }
+    props.gizmoGroup.visible = chkGizmos.checked;
+  };
+
+  transformControls.addEventListener("change", () => {
+    const key = gizmoTargetSelect.value;
+    const mesh = props.gizmoTargets[key];
+    if (mesh) {
+      const p = mesh.position;
+      gizmoCoordsReadout.textContent = `Cible [${key}]: [${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)}] m`;
+      if (!isPlaying) {
+        evaluateFrame(currentFrameInt);
+      }
+    }
+  });
+
+  gizmoTargetSelect.addEventListener("change", updateGizmoBinding);
+  chkGizmos.addEventListener("change", updateGizmoBinding);
+  updateGizmoBinding();
+
+  const renderHud = (tel: FrameTelemetry) => {
+    const rows = [
+      `Scénario   : ${tel.scenarioId} (${currentMode})`,
+      `Frame / T  : ${String(tel.frameIndex).padStart(3, "0")} / ${tel.totalFrames} (${tel.timeSec.toFixed(2)}s)`,
+      `Avatars    : ${tel.avatarCount} actif(s)`,
+      `Hips A (m) : [${tel.hipsWorldPosA.map((v) => v.toFixed(2)).join(", ")}]`,
+    ];
+    if (tel.hipsWorldPosB) {
+      rows.push(`Hips B (m) : [${tel.hipsWorldPosB.map((v) => v.toFixed(2)).join(", ")}] (d=${tel.interAvatarDistM?.toFixed(2)}m)`);
+    }
+    rows.push(
+      `Main D -> 📱: ${tel.rightHandToPhoneDistM.toFixed(3)}m (${tel.smartphoneAttachedToHand ? "SAISI" : "Bureau"})`,
+      `Mains ->  💻 : G=${tel.leftHandToKeyboardDistM.toFixed(3)}m | D=${tel.rightHandToKeyboardDistM.toFixed(3)}m`,
+      `Pieds Y (m): G=${tel.leftFootWorldPosA[1].toFixed(3)}m | D=${tel.rightFootWorldPosA[1].toFixed(3)}m`,
+      `Contacts IK: ${tel.activeInteractions.length ? tel.activeInteractions.join(", ") : "locomotion au sol"}`,
+    );
+    hudMetrics.innerHTML = rows.map((r) => `<div>${r}</div>`).join("");
+  };
+
+  const evaluateFrame = (frameIdx: number): FrameTelemetry | null => {
+    if (!slotA.motion) return null;
+    const maxF = Math.max(1, slotA.motion.metadata.n_frames);
+    const f = Math.max(0, Math.min(maxF - 1, Math.floor(frameIdx)));
+    currentFrameInt = f;
+    timelineSlider.value = String(f);
+    const sec = (f / (slotA.motion.metadata.fps || 30)).toFixed(2);
+    frameReadout.textContent = `Frame ${String(f).padStart(3, "0")} / ${maxF} · ${sec}s`;
+
+    retargeter.applyFrame(slotA, f, chkDebugSkeleton.checked);
+    slotA.trajectoryLine.visible = chkTrajectory.checked;
+
+    const hasB = Boolean(slotB.motion && slotB.vrm.scene.visible);
+    if (hasB && slotB.motion) {
+      const fB = Math.min(slotB.motion.metadata.n_frames - 1, f);
+      retargeter.applyFrame(slotB, fB, chkDebugSkeleton.checked);
+      slotB.trajectoryLine.visible = chkTrajectory.checked;
+    } else {
+      slotB.debugSkeletonGroup.visible = false;
+      slotB.trajectoryLine.visible = false;
+    }
+
+    lastTelemetry = interactionController.applyFrameInteractions(
+      currentScenarioId,
+      slotA,
+      hasB ? slotB : null,
+      f,
+      props,
+      chkIkEnabled.checked,
+    );
+    renderHud(lastTelemetry);
+    renderer.render(scene, camera);
+    return lastTelemetry;
+  };
+
+  const setCameraPreset = (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => {
+    if (preset === "desk") {
+      camera.position.set(0.85, 1.38, -0.10);
+      orbit.target.set(0.10, 0.88, -0.95);
+    } else if (preset === "chair") {
+      camera.position.set(-1.15, 1.25, 0.35);
+      orbit.target.set(0.0, 0.65, -0.55);
+    } else if (preset === "bed") {
+      camera.position.set(0.55, 1.45, 1.15);
+      orbit.target.set(1.85, 0.62, 0.0);
+    } else if (preset === "conversation") {
+      camera.position.set(0.0, 1.45, 2.35);
+      orbit.target.set(0.0, 0.95, 0.50);
+    } else {
+      camera.position.set(-1.35, 1.65, 2.35);
+      orbit.target.set(0.2, 0.85, -0.35);
+    }
+    orbit.update();
+    renderer.render(scene, camera);
+  };
+
+  const loadScenario = async (scenarioId: string, mode: "vrm_json" | "bvh" = "vrm_json"): Promise<void> => {
+    if (!manifest) return;
+    const entry: ScenarioManifestEntry | undefined = manifest.scenarios.find((s) => s.scenario_id === scenarioId);
+    if (!entry) {
+      throw new Error(`Scenario ${scenarioId} not found in manifest`);
+    }
+
+    currentScenarioId = scenarioId;
+    currentMode = mode;
+    scenarioSelect.value = scenarioId;
+    scenarioDesc.textContent = entry.description;
+    avatarCountBadge.textContent = `${entry.avatar_count} avatar${entry.avatar_count > 1 ? "s" : ""}`;
+
+    // Populate download links for all tracks
+    downloadLinksBar.innerHTML = entry.tracks
+      .map(
+        (t) =>
+          `<a href="${t.files.bvh}" download>${t.track_id}.bvh</a>` +
+          `<a href="${t.files.npz}" download>${t.track_id}.npz</a>` +
+          `<a href="${t.files.vrm_json}" download>${t.track_id}.json</a>`,
+      )
+      .join("");
+
+    // Load Track A
+    const trackA = entry.tracks[0];
+    const jsonResA = await fetch(trackA.files.vrm_json);
+    if (!jsonResA.ok) throw new Error(`Failed to fetch ${trackA.files.vrm_json}`);
+    const jsonDataA = (await jsonResA.json()) as VrmMotionData;
+
+    if (mode === "bvh") {
+      const bvhResA = await fetch(trackA.files.bvh);
+      if (!bvhResA.ok) throw new Error(`Failed to fetch ${trackA.files.bvh}`);
+      const bvhTextA = await bvhResA.text();
+      slotA.motion = parseBvhToVrmMotionData(bvhTextA, jsonDataA.interaction_events);
+    } else {
+      slotA.motion = jsonDataA;
+    }
+    retargeter.rebuildTrajectoryLine(slotA);
+
+    // Load Track B if multi-avatar scenario
+    if (entry.avatar_count > 1 && entry.tracks.length > 1) {
+      const trackB = entry.tracks[1];
+      const jsonResB = await fetch(trackB.files.vrm_json);
+      if (!jsonResB.ok) throw new Error(`Failed to fetch ${trackB.files.vrm_json}`);
+      const jsonDataB = (await jsonResB.json()) as VrmMotionData;
+
+      if (mode === "bvh") {
+        const bvhResB = await fetch(trackB.files.bvh);
+        const bvhTextB = await bvhResB.text();
+        slotB.motion = parseBvhToVrmMotionData(bvhTextB, jsonDataB.interaction_events);
+      } else {
+        slotB.motion = jsonDataB;
+      }
+      slotB.vrm.scene.visible = true;
+      retargeter.rebuildTrajectoryLine(slotB);
+    } else {
+      slotB.motion = null;
+      slotB.vrm.scene.visible = false;
+      slotB.debugSkeletonGroup.visible = false;
+      slotB.trajectoryLine.visible = false;
+    }
+
+    totalFrames = slotA.motion.metadata.n_frames;
+    timelineSlider.max = String(Math.max(0, totalFrames - 1));
+    currentFrameFloat = 0;
+    currentFrameInt = 0;
+
+    // Pre-fill prompt box from provenance segments if available
+    const prov = jsonDataA.metadata.provenance as { segments?: { prompt: string; duration_sec: number }[] } | undefined;
+    if (prov?.segments) {
+      genPromptInput.value = JSON.stringify(prov.segments, null, 2);
+    }
+
+    // Choose optimal camera framing for the selected scenario
+    if (scenarioId === "test2_sit_chair") setCameraPreset("chair");
+    else if (scenarioId === "test3_lie_bed") setCameraPreset("bed");
+    else if (scenarioId === "test4_phone_call" || scenarioId === "test5_laptop_typing") setCameraPreset("desk");
+    else if (scenarioId === "test6_multi_conversation") setCameraPreset("conversation");
+    else setCameraPreset("overview");
+
+    evaluateFrame(0);
+    if (window.__KIMODO_STUDIO__) {
+      window.__KIMODO_STUDIO__.currentScenarioId = currentScenarioId;
+      window.__KIMODO_STUDIO__.currentMode = currentMode;
+    }
+  };
+
+  // Build real GenerationRequest payload reflecting current UI + 3D TransformControls gizmo positions
+  const buildCloudGenerationPayload = (): Record<string, unknown> => {
+    let segments = [
+      { prompt: "A person walks forward toward the desk and reaches out with their right hand.", duration_sec: 3.0, start_sec: 0.0 },
+    ];
+    try {
+      const parsed = JSON.parse(genPromptInput.value);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        segments = parsed;
+      }
+    } catch {
+      const text = genPromptInput.value.trim() || "A person walks forward naturally.";
+      segments = [{ prompt: text, duration_sec: 3.0, start_sec: 0.0 }];
+    }
+
+    const phonePos = props.gizmoTargets.right_hand_phone.position;
+    const kbLeftPos = props.gizmoTargets.left_hand_kb.position;
+    const kbRightPos = props.gizmoTargets.right_hand_kb.position;
+    const chairPos = props.gizmoTargets.chair_seat.position;
+
+    return {
+      scenario_id: currentScenarioId,
+      model_variant: genModelSelect.value,
+      fps: 30,
+      seed: parseInt(genSeedInput.value, 10) || 42,
+      num_samples: 1,
+      diffusion_steps: parseInt(genStepsInput.value, 10) || 100,
+      cfg_weight: parseFloat(genCfgInput.value) || 2.0,
+      enable_foot_skate_cleanup: true,
+      segments,
+      constraints: {
+        end_effectors: [
+          {
+            joint: "right_hand",
+            start_frame: 30,
+            end_frame: 50,
+            frame_step: 5,
+            position: [Number(phonePos.x.toFixed(4)), Number(phonePos.y.toFixed(4)), Number(phonePos.z.toFixed(4))],
+          },
+          {
+            joint: "left_hand",
+            start_frame: 30,
+            end_frame: 50,
+            frame_step: 5,
+            position: [Number(kbLeftPos.x.toFixed(4)), Number(kbLeftPos.y.toFixed(4)), Number(kbLeftPos.z.toFixed(4))],
+          },
+        ],
+        full_body_keyframes: [
+          {
+            frame: 40,
+            pelvis_pos: [Number(chairPos.x.toFixed(4)), Number(chairPos.y.toFixed(4)), Number(chairPos.z.toFixed(4))],
+            pelvis_yaw: 3.14159,
+            posture: "sitting",
+            hand_targets: {
+              right_hand: [Number(kbRightPos.x.toFixed(4)), Number(kbRightPos.y.toFixed(4)), Number(kbRightPos.z.toFixed(4))],
+            },
+          },
+        ],
+      },
+    };
+  };
+
+  // Wire UI Controls
+  scenarioSelect.addEventListener("change", () => {
+    loadScenario(scenarioSelect.value, "vrm_json").catch((err) => {
+      jobLogBox.textContent = `Erreur chargement scénario: ${err}`;
+    });
+  });
+
+  btnReloadScenario.addEventListener("click", () => {
+    loadScenario(scenarioSelect.value, "vrm_json").catch((err) => {
+      jobLogBox.textContent = `Erreur: ${err}`;
+    });
+  });
+
+  btnLoadBvhMode.addEventListener("click", () => {
+    loadScenario(scenarioSelect.value, "bvh").catch((err) => {
+      jobLogBox.textContent = `Erreur BVH: ${err}`;
+    });
+  });
+
+  btnResetPose.addEventListener("click", () => {
+    isPlaying = false;
+    btnPlayPause.textContent = "Play";
+    retargeter.resetToTPose(slotA, 0, 0);
+    if (slotB.vrm.scene.visible) {
+      retargeter.resetToTPose(slotB, 0.8, 0);
+    }
+    renderer.render(scene, camera);
+  });
+
+  vrmFileInput.addEventListener("change", async () => {
+    const file = vrmFileInput.files?.[0];
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    try {
+      const loaded = await loadVrmAvatar(blobUrl);
+      scene.remove(slotA.vrm.scene);
+      slotA.vrm = loaded.vrm;
+      slotA.restHipsY = loaded.restHipsY;
+      slotA.restFootY = loaded.restFootY;
+      scene.add(slotA.vrm.scene);
+      evaluateFrame(currentFrameInt);
+      jobLogBox.textContent = `Avatar VRM local chargé (${file.name}, HipsY=${loaded.restHipsY.toFixed(3)}m).`;
+    } catch (err) {
+      jobLogBox.textContent = `Erreur chargement VRM: ${err}`;
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  });
+
+  btnPlayPause.addEventListener("click", () => {
+    isPlaying = !isPlaying;
+    btnPlayPause.textContent = isPlaying ? "Pause" : "Play";
+  });
+
+  btnStepPrev.addEventListener("click", () => {
+    isPlaying = false;
+    btnPlayPause.textContent = "Play";
+    const nextF = (currentFrameInt - 1 + totalFrames) % totalFrames;
+    currentFrameFloat = nextF;
+    evaluateFrame(nextF);
+  });
+
+  btnStepNext.addEventListener("click", () => {
+    isPlaying = false;
+    btnPlayPause.textContent = "Play";
+    const nextF = (currentFrameInt + 1) % totalFrames;
+    currentFrameFloat = nextF;
+    evaluateFrame(nextF);
+  });
+
+  speedSelect.addEventListener("change", () => {
+    playbackSpeed = parseFloat(speedSelect.value) || 1.0;
+  });
+
+  timelineSlider.addEventListener("input", () => {
+    isPlaying = false;
+    btnPlayPause.textContent = "Play";
+    const f = parseInt(timelineSlider.value, 10) || 0;
+    currentFrameFloat = f;
+    evaluateFrame(f);
+  });
+
+  for (const chk of [chkDebugSkeleton, chkTrajectory, chkIkEnabled]) {
+    chk.addEventListener("change", () => evaluateFrame(currentFrameInt));
+  }
+
+  btnGenerateCloud.addEventListener("click", async () => {
+    const payload = buildCloudGenerationPayload();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const manualTok = apiTokenInput.value.trim();
+    if (manualTok) {
+      headers["Authorization"] = `Bearer ${manualTok}`;
+    }
+    jobLogBox.textContent = `[Modal L4] Envoi POST ${apiBaseUrl}/api/v1/jobs/generate ...`;
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/v1/jobs/generate`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        jobLogBox.textContent = `[HTTP ${res.status}] ${JSON.stringify(data.detail || data, null, 2)}`;
+        return;
+      }
+      const jobId = data.job_id;
+      jobLogBox.textContent = `Job ${jobId} créé (status=${data.status}). Polling GPU L4...`;
+      while (true) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const stRes = await fetch(`${apiBaseUrl}/api/v1/jobs/${jobId}`);
+        const stData = await stRes.json();
+        jobLogBox.textContent = (stData.logs || []).join("\n") || `Status: ${stData.status}`;
+        if (stData.status === "completed") {
+          const vrmRes = await fetch(`${apiBaseUrl}/api/v1/jobs/${jobId}/download/vrm_json`);
+          const vrmJson = (await vrmRes.json()) as VrmMotionData;
+          slotA.motion = vrmJson;
+          totalFrames = vrmJson.metadata.n_frames;
+          timelineSlider.max = String(totalFrames - 1);
+          retargeter.rebuildTrajectoryLine(slotA);
+          evaluateFrame(0);
+          isPlaying = true;
+          btnPlayPause.textContent = "Pause";
+          break;
+        }
+        if (stData.status === "failed") {
+          jobLogBox.textContent += `\nERREUR: ${stData.error}`;
+          break;
+        }
+      }
+    } catch (err) {
+      jobLogBox.textContent = `Erreur réseau API: ${err}`;
+    }
+  });
+
+  // Load Scenarios Manifest & Check Backend Health
+  try {
+    const manRes = await fetch("/test_outputs/scenarios_manifest.json");
+    if (manRes.ok) {
+      manifest = (await manRes.json()) as ScenariosManifest;
+      scenarioSelect.innerHTML = manifest.scenarios
+        .map((s) => `<option value="${s.scenario_id}">${s.title}</option>`)
+        .join("");
+      if (manifest.swagger_url) {
+        swaggerLink.href = manifest.swagger_url;
+      }
+      await loadScenario(manifest.scenarios[0].scenario_id, "vrm_json");
+    }
+  } catch (err) {
+    jobLogBox.textContent = `Manifest non trouvé: ${err}`;
+  }
+
+  // Probe /api/health (or manifest.api_url/health)
+  const checkBackendHealth = async () => {
+    const candidates = ["/api/health"];
+    if (manifest?.api_url) {
+      candidates.push(`${manifest.api_url}/health`);
+    }
+    for (const url of candidates) {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) continue;
+        const h = await r.json();
+        if (url.startsWith("http")) {
+          apiBaseUrl = manifest!.api_url;
+        }
+        const gpuName = h.gpu?.gpu_name || "NVIDIA L4";
+        const vramMb = h.gpu?.nvidia_smi?.memory_used_mb ?? h.gpu?.vram_allocated_mb ?? 0;
+        healthPill.className = "pill pill-ok";
+        healthPill.textContent = `${gpuName} · VRAM ${Math.round(vramMb)} MB · SOMA Actif`;
+
+        const smplxCap = h.model_capabilities?.smplx;
+        if (smplxCap && !smplxCap.available) {
+          smplxPill.className = "pill pill-warn";
+          smplxPill.textContent = "SMPL-X: Non disponible (HF Gated 403)";
+          smplxPill.title = smplxCap.reason || "";
+        } else if (smplxCap?.available) {
+          smplxPill.className = "pill pill-ok";
+          smplxPill.textContent = "SMPL-X: Disponible";
+        }
+        return;
+      } catch {
+        // try next candidate
+      }
+    }
+  };
+  checkBackendHealth();
+
+  // Expose deterministic test & inspection harness on window.__KIMODO_STUDIO__
+  window.__KIMODO_STUDIO__ = {
+    ready: true,
+    currentScenarioId,
+    currentMode,
+    loadScenario,
+    seekToFrame: (frameIdx: number) => {
+      isPlaying = false;
+      btnPlayPause.textContent = "Play";
+      currentFrameFloat = frameIdx;
+      return evaluateFrame(frameIdx);
+    },
+    setPlaying: (playing: boolean) => {
+      isPlaying = playing;
+      btnPlayPause.textContent = isPlaying ? "Pause" : "Play";
+    },
+    resetToTPose: () => {
+      isPlaying = false;
+      btnPlayPause.textContent = "Play";
+      retargeter.resetToTPose(slotA, 0, 0);
+      if (slotB.vrm.scene.visible) {
+        retargeter.resetToTPose(slotB, 0.8, 0);
+      }
+      renderer.render(scene, camera);
+    },
+    getTelemetry: () => lastTelemetry,
+    getPayloadPreview: () => buildCloudGenerationPayload(),
+    setGizmoPosition: (targetKey: string, x: number, y: number, z: number) => {
+      const m = props.gizmoTargets[targetKey];
+      if (m) {
+        m.position.set(x, y, z);
+        gizmoTargetSelect.value = targetKey;
+        updateGizmoBinding();
+        evaluateFrame(currentFrameInt);
+      }
+    },
+    setCameraPreset,
+  };
+
+  // Main Animation Loop
+  let lastTime = performance.now();
+  const animate = (now: number) => {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.1, (now - lastTime) / 1000);
+    lastTime = now;
+
+    orbit.update();
+
+    if (isPlaying && slotA.motion) {
+      const fps = slotA.motion.metadata.fps || 30;
+      currentFrameFloat = (currentFrameFloat + dt * fps * playbackSpeed) % totalFrames;
+      const nextInt = Math.floor(currentFrameFloat);
+      if (nextInt !== currentFrameInt) {
+        evaluateFrame(nextInt);
+      } else {
+        renderer.render(scene, camera);
+      }
+    } else {
+      renderer.render(scene, camera);
+    }
+  };
+  requestAnimationFrame(animate);
+}
+
+bootstrapStudio().catch((err) => {
+  console.error("Fatal error initializing Kimodo VRM Studio:", err);
+});

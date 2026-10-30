@@ -446,6 +446,7 @@ async function bootstrapStudio(): Promise<void> {
     const kbRightPos = props.gizmoTargets.right_hand_kb.position;
     const chairPos = props.gizmoTargets.chair_seat.position;
 
+    const isSmplx = genModelSelect.value === "smplx";
     return {
       scenario_id: currentScenarioId,
       model_variant: genModelSelect.value,
@@ -456,35 +457,37 @@ async function bootstrapStudio(): Promise<void> {
       cfg_weight: parseFloat(genCfgInput.value) || 2.0,
       enable_foot_skate_cleanup: true,
       segments,
-      constraints: {
-        end_effectors: [
-          {
-            joint: "right_hand",
-            start_frame: 30,
-            end_frame: 50,
-            frame_step: 5,
-            position: [Number(phonePos.x.toFixed(4)), Number(phonePos.y.toFixed(4)), Number(phonePos.z.toFixed(4))],
+      constraints: isSmplx
+        ? undefined
+        : {
+            end_effectors: [
+              {
+                joint: "right_hand",
+                start_frame: 30,
+                end_frame: 50,
+                frame_step: 5,
+                position: [Number(phonePos.x.toFixed(4)), Number(phonePos.y.toFixed(4)), Number(phonePos.z.toFixed(4))],
+              },
+              {
+                joint: "left_hand",
+                start_frame: 30,
+                end_frame: 50,
+                frame_step: 5,
+                position: [Number(kbLeftPos.x.toFixed(4)), Number(kbLeftPos.y.toFixed(4)), Number(kbLeftPos.z.toFixed(4))],
+              },
+            ],
+            full_body_keyframes: [
+              {
+                frame: 40,
+                pelvis_pos: [Number(chairPos.x.toFixed(4)), Number(chairPos.y.toFixed(4)), Number(chairPos.z.toFixed(4))],
+                pelvis_yaw: 3.14159,
+                posture: "sitting",
+                hand_targets: {
+                  right_hand: [Number(kbRightPos.x.toFixed(4)), Number(kbRightPos.y.toFixed(4)), Number(kbRightPos.z.toFixed(4))],
+                },
+              },
+            ],
           },
-          {
-            joint: "left_hand",
-            start_frame: 30,
-            end_frame: 50,
-            frame_step: 5,
-            position: [Number(kbLeftPos.x.toFixed(4)), Number(kbLeftPos.y.toFixed(4)), Number(kbLeftPos.z.toFixed(4))],
-          },
-        ],
-        full_body_keyframes: [
-          {
-            frame: 40,
-            pelvis_pos: [Number(chairPos.x.toFixed(4)), Number(chairPos.y.toFixed(4)), Number(chairPos.z.toFixed(4))],
-            pelvis_yaw: 3.14159,
-            posture: "sitting",
-            hand_targets: {
-              right_hand: [Number(kbRightPos.x.toFixed(4)), Number(kbRightPos.y.toFixed(4)), Number(kbRightPos.z.toFixed(4))],
-            },
-          },
-        ],
-      },
     };
   };
 
@@ -669,7 +672,14 @@ async function bootstrapStudio(): Promise<void> {
           smplxPill.title = smplxCap.reason || "";
         } else if (smplxCap?.available) {
           smplxPill.className = "pill pill-ok";
-          smplxPill.textContent = "SMPL-X: Disponible";
+          smplxPill.textContent = smplxCap.loaded_on_gpu
+            ? "SMPL-X: Actif (22 os)"
+            : "SMPL-X: Disponible (22 os)";
+          smplxPill.title = "Kimodo-SMPLX-RP-v1 (smplx22) autorisé et disponible sur Modal";
+          const smplxOpt = genModelSelect.querySelector('option[value="smplx"]');
+          if (smplxOpt) {
+            smplxOpt.textContent = "Kimodo-SMPLX-RP-v1 (smplx22 — Actif)";
+          }
         }
         return;
       } catch {

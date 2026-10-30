@@ -228,6 +228,37 @@ def _query_nvidia_smi() -> Dict[str, Any]:
     return info
 
 
+def _probe_smplx_capability(loaded_on_gpu: bool = False) -> Dict[str, Any]:
+    """Probe `nvidia/Kimodo-SMPLX-RP-v1` entitlement/cache honestly without silent fallback."""
+    from huggingface_hub import hf_hub_download
+
+    base: Dict[str, Any] = {
+        "model_name": "Kimodo-SMPLX-RP-v1",
+        "hf_repo": "nvidia/Kimodo-SMPLX-RP-v1",
+        "skeleton": "smplx22",
+        "nbjoints": 22,
+        "fps": 30,
+        "available": False,
+        "loaded_on_gpu": bool(loaded_on_gpu),
+        "exports": ["bvh", "npz", "vrm_json"],
+    }
+    try:
+        hf_hub_download(repo_id="nvidia/Kimodo-SMPLX-RP-v1", filename="config.yaml")
+        base["available"] = True
+        base["loading_mode"] = "lazy_load_with_shared_text_encoder"
+        return base
+    except Exception as exc:
+        err_msg = str(exc).splitlines()[0] if str(exc) else repr(exc)
+        base["error_type"] = type(exc).__name__
+        base["reason"] = (
+            "Access to model nvidia/Kimodo-SMPLX-RP-v1 is restricted on Hugging Face "
+            f"({type(exc).__name__}). Per strict engineering policy, SMPL-X requests are never silently aliased to SOMA."
+        )
+        base["upstream_detail"] = err_msg[:300]
+        base["bvh_and_vrm_json_pipeline_verified_offline"] = True
+        return base
+
+
 def _default_model_capabilities() -> Dict[str, Dict[str, Any]]:
     return {
         "soma": {
@@ -240,22 +271,7 @@ def _default_model_capabilities() -> Dict[str, Dict[str, Any]]:
             "loaded_on_gpu": True,
             "exports": ["bvh", "npz", "vrm_json"],
         },
-        "smplx": {
-            "model_name": "Kimodo-SMPLX-RP-v1",
-            "hf_repo": "nvidia/Kimodo-SMPLX-RP-v1",
-            "skeleton": "smplx22",
-            "nbjoints": 22,
-            "fps": 30,
-            "available": False,
-            "loaded_on_gpu": False,
-            "error_type": "GatedRepoError",
-            "reason": (
-                "Access to model nvidia/Kimodo-SMPLX-RP-v1 is restricted on Hugging Face "
-                "(GatedRepoError 403: NVIDIA Internal Scientific R&D Model License not granted on active HF token). "
-                "Per strict engineering policy, SMPL-X requests are never silently aliased to SOMA."
-            ),
-            "bvh_and_vrm_json_pipeline_verified_offline": True,
-        },
+        "smplx": _probe_smplx_capability(loaded_on_gpu=False),
     }
 
 
@@ -302,29 +318,17 @@ class KimodoL4Worker:
         self.model_capabilities["soma"]["loaded_on_gpu"] = True
 
         # Probe Kimodo-SMPLX-RP-v1 entitlement honestly without silent fallback
-        try:
-            hf_hub_download(repo_id="nvidia/Kimodo-SMPLX-RP-v1", filename="config.yaml")
-            self.model_capabilities["smplx"] = {
-                "model_name": "Kimodo-SMPLX-RP-v1",
-                "hf_repo": "nvidia/Kimodo-SMPLX-RP-v1",
-                "skeleton": "smplx22",
-                "nbjoints": 22,
-                "fps": 30,
-                "available": True,
-                "loaded_on_gpu": False,
-                "loading_mode": "lazy_load_with_shared_text_encoder",
-                "exports": ["bvh", "npz", "vrm_json"],
-            }
-        except Exception as exc:
-            err_msg = str(exc).splitlines()[0] if str(exc) else repr(exc)
-            self.model_capabilities["smplx"]["error_type"] = type(exc).__name__
-            self.model_capabilities["smplx"]["upstream_detail"] = err_msg[:300]
+        self.model_capabilities["smplx"] = _probe_smplx_capability(loaded_on_gpu=False)
 
         self.startup_sec = round(time.time() - t0, 2)
         self._write_gpu_health()
         vol.commit()
 
     def _write_gpu_health(self) -> Dict[str, Any]:
+        if not self.model_capabilities.get("smplx", {}).get("available"):
+            self.model_capabilities["smplx"] = _probe_smplx_capability(
+                loaded_on_gpu=bool("smplx" in getattr(self, "models", {}))
+            )
         snapshot = {
             "updated_at": _utc_now_iso(),
             "startup_sec": getattr(self, "startup_sec", None),
@@ -352,20 +356,40 @@ class KimodoL4Worker:
         from kimodo.model.load_model import load_model
 
         if variant in self.models:
-            return self.models[variant]
+            mdl = self.models[variant]
+            # Ensure denoiser is on GPU if previously evicted to CPU
+            if getattr(mdl, "denoiser", None) is not None:
+                mdl.denoiser.to(self.device)
+            self.model_capabilities[variant]["loaded_on_gpu"] = True
+            return mdl
 
         if variant == "smplx":
             cap = self.model_capabilities.get("smplx", {})
             if not cap.get("available"):
+                cap = _probe_smplx_capability(loaded_on_gpu=False)
+                self.model_capabilities["smplx"] = cap
+            if not cap.get("available"):
                 raise PermissionError(cap.get("reason", "Kimodo-SMPLX-RP-v1 is not available."))
-            smplx_model = load_model(
-                modelname="Kimodo-SMPLX-RP-v1",
-                device=self.device,
-                text_encoder=self.shared_text_encoder,
-            )
+            try:
+                smplx_model = load_model(
+                    modelname="Kimodo-SMPLX-RP-v1",
+                    device=self.device,
+                    text_encoder=self.shared_text_encoder,
+                )
+            except torch.cuda.OutOfMemoryError:
+                if "soma" in self.models and getattr(self.models["soma"], "denoiser", None) is not None:
+                    self.models["soma"].denoiser.to("cpu")
+                    self.model_capabilities["soma"]["loaded_on_gpu"] = False
+                torch.cuda.empty_cache()
+                smplx_model = load_model(
+                    modelname="Kimodo-SMPLX-RP-v1",
+                    device=self.device,
+                    text_encoder=self.shared_text_encoder,
+                )
             self.models["smplx"] = smplx_model
             self.model_capabilities["smplx"]["loaded_on_gpu"] = True
             torch.cuda.empty_cache()
+            self._write_gpu_health()
             return smplx_model
 
         raise ValueError(f"Unknown model_variant: {variant}")
@@ -748,6 +772,14 @@ class KimodoStudioService:
                 snap = json.loads(GPU_HEALTH_FILE.read_text(encoding="utf-8"))
                 if "model_capabilities" in snap:
                     self.model_capabilities = snap["model_capabilities"]
+                smplx_cap = self.model_capabilities.get("smplx", {})
+                if not smplx_cap.get("available"):
+                    fresh_smplx = _probe_smplx_capability(loaded_on_gpu=bool(smplx_cap.get("loaded_on_gpu")))
+                    self.model_capabilities["smplx"] = fresh_smplx
+                    if fresh_smplx.get("available"):
+                        snap["model_capabilities"] = self.model_capabilities
+                        GPU_HEALTH_FILE.write_text(json.dumps(snap, indent=2), encoding="utf-8")
+                        vol.commit()
                 return snap
             except Exception:
                 return None
@@ -882,6 +914,9 @@ class KimodoStudioService:
             # 1. Check model capability honestly (never silently alias smplx -> soma!)
             cap = self.model_capabilities.get(req.model_variant, {})
             if not cap.get("available", False):
+                self._read_gpu_health_snapshot(reload_vol=True)
+                cap = self.model_capabilities.get(req.model_variant, {})
+            if not cap.get("available", False):
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail={
@@ -893,6 +928,16 @@ class KimodoStudioService:
                         "reason": cap.get("reason"),
                     },
                 )
+
+            if req.model_variant == "smplx" and req.constraints is not None:
+                if req.constraints.end_effectors or req.constraints.full_body_keyframes:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=(
+                            "model_variant='smplx' (smplx22, 22 body joints) supports unconstrained text-to-motion "
+                            "and root_2d_waypoints; SOMA77 77-joint end_effectors/full_body_keyframes require model_variant='soma'."
+                        ),
+                    )
 
             # 2. Compute canonical payload hash for idempotency check
             req_canonical = json.dumps(req.model_dump(exclude={"client_request_id"}), sort_keys=True)

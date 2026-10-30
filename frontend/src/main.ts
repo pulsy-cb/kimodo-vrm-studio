@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { createAvatarCollisionRig } from "./collisionSystem";
+import { computeAnatomicalPalmBasis, HandDebugVisualizer } from "./handGripSystem";
 import { InteractionController } from "./interactionController";
 import {
   AvatarSlot,
@@ -35,8 +36,11 @@ declare global {
       getPayloadPreview: () => Record<string, unknown>;
       setGizmoPosition: (targetKey: string, x: number, y: number, z: number) => void;
       setCameraPreset: (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => void;
+      setCameraLookAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov?: number) => void;
       setCollisionEnabled: (enabled: boolean) => FrameTelemetry | null;
       setDebugColliders: (visible: boolean) => FrameTelemetry | null;
+      setDebugHands: (visible: boolean) => FrameTelemetry | null;
+      _debug?: Record<string, unknown>;
     };
   }
 }
@@ -158,6 +162,7 @@ async function bootstrapStudio(): Promise<void> {
 
   const retargeter = new KimodoVRMRetargeter();
   const interactionController = new InteractionController();
+  const handDebugVisualizer = new HandDebugVisualizer(scene);
 
   // UI Elements
   const scenarioSelect = document.getElementById("scenario-select") as HTMLSelectElement;
@@ -174,6 +179,7 @@ async function bootstrapStudio(): Promise<void> {
   const chkIkEnabled = document.getElementById("chk-ik-enabled") as HTMLInputElement;
   const chkCollisionEnabled = document.getElementById("chk-collision-enabled") as HTMLInputElement;
   const chkDebugColliders = document.getElementById("chk-debug-colliders") as HTMLInputElement;
+  const chkDebugHands = document.getElementById("chk-debug-hands") as HTMLInputElement | null;
   const chkGizmos = document.getElementById("chk-gizmos") as HTMLInputElement;
   const collisionDiagBox = document.getElementById("collision-diagnostic-box") as HTMLElement | null;
 
@@ -311,6 +317,15 @@ async function bootstrapStudio(): Promise<void> {
       chkCollisionEnabled ? chkCollisionEnabled.checked : true,
       chkDebugColliders ? chkDebugColliders.checked : false,
     );
+    const showHandDebug = chkDebugHands ? chkDebugHands.checked : false;
+    handDebugVisualizer.group.visible = showHandDebug;
+    if (showHandDebug) {
+      handDebugVisualizer.update(
+        slotA.vrm,
+        computeAnatomicalPalmBasis(slotA.vrm, "left"),
+        computeAnatomicalPalmBasis(slotA.vrm, "right"),
+      );
+    }
     if (!skipRender) {
       renderHud(lastTelemetry);
       renderer.render(scene, camera);
@@ -575,7 +590,14 @@ async function bootstrapStudio(): Promise<void> {
     evaluateFrame(f);
   });
 
-  for (const chk of [chkDebugSkeleton, chkTrajectory, chkIkEnabled, chkCollisionEnabled, chkDebugColliders]) {
+  for (const chk of [
+    chkDebugSkeleton,
+    chkTrajectory,
+    chkIkEnabled,
+    chkCollisionEnabled,
+    chkDebugColliders,
+    chkDebugHands,
+  ]) {
     if (chk) {
       chk.addEventListener("change", () => evaluateFrame(currentFrameInt));
     }
@@ -726,6 +748,17 @@ async function bootstrapStudio(): Promise<void> {
       }
     },
     setCameraPreset,
+    setCameraLookAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 34) => {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.position.set(px, py, pz);
+      orbit.target.set(tx, ty, tz);
+      const prevDamping = orbit.enableDamping;
+      orbit.enableDamping = false;
+      orbit.update();
+      orbit.enableDamping = prevDamping;
+      renderer.render(scene, camera);
+    },
     setCollisionEnabled: (enabled: boolean) => {
       if (chkCollisionEnabled) {
         chkCollisionEnabled.checked = enabled;
@@ -737,6 +770,25 @@ async function bootstrapStudio(): Promise<void> {
         chkDebugColliders.checked = visible;
       }
       return evaluateFrame(currentFrameInt);
+    },
+    setDebugHands: (visible: boolean) => {
+      if (chkDebugHands) {
+        chkDebugHands.checked = visible;
+      }
+      return evaluateFrame(currentFrameInt);
+    },
+    _debug: {
+      THREE,
+      scene,
+      camera,
+      orbit,
+      renderer,
+      slotA,
+      slotB,
+      props,
+      retargeter,
+      interactionController,
+      handDebugVisualizer,
     },
   };
 

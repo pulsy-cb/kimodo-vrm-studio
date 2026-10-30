@@ -525,12 +525,15 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   rootGroup.add(gizmoGroup);
 
   const makeTargetSphere = (name: string, pos: [number, number, number], colorHex: number): THREE.Mesh => {
-    const geo = new THREE.SphereGeometry(0.036, 18, 18);
+    const geo = new THREE.SphereGeometry(0.015, 16, 16);
     const mat = new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: colorHex,
       emissiveIntensity: 0.55,
       roughness: 0.2,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name;

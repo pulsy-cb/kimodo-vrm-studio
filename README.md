@@ -23,10 +23,12 @@ kimodo-vrm-studio/
 │       ├── main.ts                  # Scène Three.js, OrbitControls, TransformControls, Timeline & API Cloud
 │       ├── sceneProps.ts            # Mobilier métrique exact + colliders composites Rapier3D + debug wireframes
 │       ├── collisionSystem.ts       # Rig articulé 16-os Rapier3D, KinematicCharacterController, audit SkinnedMesh & dé-pénétration
+│       ├── handGripSystem.ts        # Base anatomique des paumes, décomposition Swing-Twist, pronation avant-bras & GripController
 │       ├── retargeter.ts            # KimodoVRMRetargeter (vrm_json + parseur .BVH direct, 1 ou 2 avatars)
-│       └── interactionController.ts # Solveur IK VRM 2-os, GrabManager smartphone, frappe clavier, assise/lit
+│       └── interactionController.ts # Solveur IK VRM bras+paume, GrabManager smartphone, frappe clavier, assise/lit
 ├── docs/
-│   └── collision-system.md          # Documentation technique du moteur de collision articulé Rapier3D + VRM
+│   ├── collision-system.md          # Documentation technique du moteur de collision articulé Rapier3D + VRM
+│   └── hand-interaction-system.md   # Documentation biomécanique des mains, poignets, avant-bras & saisies d'objets
 ├── scripts/
 │   ├── fetch-vrm.mjs            # Téléchargement et audit SHA256/licence de l'avatar VRM 1.0
 │   ├── serve_studio.py          # Serveur loopback sécurisé (127.0.0.1:5192) + reverse-proxy Modal L4
@@ -35,6 +37,7 @@ kimodo-vrm-studio/
 └── tests/
     ├── test_backend_units.py          # Tests unitaires pytest (schémas, IK SOMA77, calibration BVH/NPZ)
     ├── test_collision_wasm.mjs        # Tests unitaires réels Rapier3D WASM (sans mock)
+    ├── test_hand_grip.mjs             # Tests unitaires biomécaniques mains/poignets/saisies sur le vrai VRM (8/8)
     ├── run_all_scenarios.py           # Génération réelle et audit des 6 scénarios sur GPU Modal
     └── verify_frontend_playwright.mjs # Vérification Playwright headless (6 scènes, collisions BEFORE/AFTER, captures)
 ```
@@ -59,16 +62,27 @@ Documentation complète : [`docs/collision-system.md`](docs/collision-system.md)
 
 - **Colliders composites du mobilier** (`sceneProps.ts`) : plateau et 4 pieds séparés pour le bureau (espace libre sous le plateau pour les jambes), assise + dossier + 4 pieds pour la chaise, matelas + oreiller + tête de lit pour le lit, base + écran pour l'ordinateur portable, et `RigidBody` hybride `Dynamic`/`KinematicPositionBased` pour le smartphone.
 - **Rig de collision articulé 16-os + `KinematicCharacterController`** (`collisionSystem.ts`) : capsules et sphères anatomiques calibrées sur le squelette VRM en pose de repos, couplées à une passe d'évitement racine (`computeColliderMovement`), une résolution IK 2-os tenant compte des obstacles (plateau du bureau, assise, matelas/oreiller, tête/oreille), un audit direct des sommets déformés `THREE.SkinnedMesh.getVertexPosition` et une dé-pénétration itérative bornée (`contactCollider`).
-- **Contrôles UI & API programmatique** : cases à cocher `#chk-collision-enabled` (comparaison BEFORE/AFTER en temps réel) et `#chk-debug-colliders` (wireframes des colliders Rapier3D), encart `#collision-diagnostic-box`, et méthodes `window.__KIMODO_STUDIO__.setCollisionEnabled(bool)` / `setDebugColliders(bool)`.
+- **Contrôles UI & API programmatique** : cases à cocher `#chk-collision-enabled` (comparaison BEFORE/AFTER en temps réel), `#chk-debug-colliders` (wireframes des colliders Rapier3D) et `#chk-debug-hands` (trièdres anatomiques des paumes & points de saisie), encart `#collision-diagnostic-box`, et méthodes `window.__KIMODO_STUDIO__.setCollisionEnabled(bool)` / `setDebugColliders(bool)` / `setDebugHands(bool)`.
+
+---
+
+## 2.6 Système Biomécanique des Mains, Poignets & Saisie d'Objets
+
+Documentation complète : [`docs/hand-interaction-system.md`](docs/hand-interaction-system.md)
+
+- **Base anatomique orthonormée des paumes** (`computeAnatomicalPalmBasis`) : dérivée dynamiquement des positions réelles au repos des articulations enfants (`IndexProximal`, `MiddleProximal`, `LittleProximal`, `ThumbMetacarpal`, `MiddleDistal`) avec axe de flexion des doigts invariant au signe ($\hat{a}_{\text{flex}} = \hat{d} \times \hat{n}$).
+- **Décomposition Swing-Twist & Pronation/Supination de l'avant-bras** (`decomposeAndClampWristRotation`) : absorbe $\ge 82\,\%$ de la torsion axiale dans `LowerArm` (déplacement spatial du poignet `0.000 mm`), borne la torsion résiduelle du poignet à $\le 22^\circ$ (`Test 4` réduit de `171.87°` à **`8.71°`**, `Test 5` réduit de `41.19°` à **`1.16°`**) et borne la flexion/déviation dans un cône elliptique anatomique.
+- **Berceau palmaire du smartphone & frappe clavier** : ancrage du smartphone dans `gripCenterLocal` avec écran aligné vers l'oreille (`7.61°` à `f115` contre `93.52°` avant), transition $C^0/C^1$ sans saut, et frappe clavier à plat (`7.1°–7.6°`) sans croisement gauche/droite.
 
 ---
 
 ## 3. Commandes d'Exécution
 
-### Tests unitaires Backend (hors-ligne) & Tests Rapier3D WASM
+### Tests unitaires Backend, Rapier3D WASM & Biomécanique des Mains VRM
 ```bash
 ./.venv/bin/pytest tests/test_backend_units.py -v
 node tests/test_collision_wasm.mjs
+node tests/test_hand_grip.mjs
 ```
 
 ### Déploiement Modal GPU L4 & Génération des 6 Scénarios

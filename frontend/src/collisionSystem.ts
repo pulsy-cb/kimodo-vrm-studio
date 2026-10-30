@@ -28,6 +28,20 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import {
+  applyAnatomicalFingerCurl,
+  CleanArmPoseSnapshot,
+  computeAnatomicalPalmBasis,
+  computeHandWorldQuaternionFromPalmTarget,
+  computeSmartphoneAttachedTransform,
+  createTypingFingerProfile,
+  LAP_REST_FINGER_PROFILE,
+  regularizeHandWrist,
+  restoreCleanArmPose,
+  slerpShortestArc,
+  SMARTPHONE_GRIP_PROFILE,
+  solveArmIkWithPalmOrientation,
+} from "./handGripSystem";
+import {
   CG_AVATAR_A,
   CG_AVATAR_B,
   CG_DYNAMIC_PROP,
@@ -766,11 +780,15 @@ export function solveLimbTwoBoneIk(
   const origin = new THREE.Vector3();
   const midCur = new THREE.Vector3();
   const endCur = new THREE.Vector3();
+  const qEndWorldBefore = new THREE.Quaternion();
   upperNode.getWorldPosition(origin);
   lowerNode.getWorldPosition(midCur);
   endNode.getWorldPosition(endCur);
+  endNode.getWorldQuaternion(qEndWorldBefore);
 
-  const blendedTarget = endCur.clone().lerp(targetWorldPos, Math.min(1.0, Math.max(0.0, weight)));
+  const w = Math.min(1.0, Math.max(0.0, weight));
+  const blendedTarget = endCur.clone().lerp(targetWorldPos, w);
+  const blendedPole = midCur.clone().lerp(poleWorldPos, w);
 
   const l1 = origin.distanceTo(midCur);
   const l2 = midCur.distanceTo(endCur);
@@ -784,7 +802,7 @@ export function solveLimbTwoBoneIk(
   const clampedDist = Math.max(minReach, Math.min(maxReach, rawDist));
   const dirUnit = rawDist > 1e-6 ? toTarget.clone().divideScalar(rawDist) : new THREE.Vector3(0, -1, 0);
 
-  const poleRel = poleWorldPos.clone().sub(origin);
+  const poleRel = blendedPole.sub(origin);
   const bend = poleRel.sub(dirUnit.clone().multiplyScalar(poleRel.dot(dirUnit)));
   if (bend.lengthSq() < 1e-6) {
     bend.set(0, 0, 1).sub(dirUnit.clone().multiplyScalar(dirUnit.z));
@@ -804,6 +822,13 @@ export function solveLimbTwoBoneIk(
   lowerNode.getWorldPosition(midCur);
   endNode.getWorldPosition(endCur);
   rotateBoneWorld(vrm, lowerName, endCur, desiredEnd);
+
+  // Preserve world orientation of Hand when nudging arm position in Stage C
+  if (endName === VRMHumanBoneName.LeftHand || endName === VRMHumanBoneName.RightHand) {
+    const qLowerWorld = new THREE.Quaternion();
+    lowerNode.getWorldQuaternion(qLowerWorld);
+    endNode.quaternion.copy(qLowerWorld.invert().multiply(qEndWorldBefore).normalize());
+  }
 
   vrm.update(0);
   vrm.scene.updateMatrixWorld(true);
@@ -828,6 +853,7 @@ export function resolveCharacterObjectCollisions(
   smartphoneAttached: boolean,
   collisionEnabled: boolean,
   showDebugColliders: boolean,
+  cleanArmSnapshot?: CleanArmPoseSnapshot,
 ): CollisionFrameReport {
   rig.debugGroup.visible = showDebugColliders;
   props.furnitureDebugGroup.visible = showDebugColliders;
@@ -1002,29 +1028,43 @@ export function resolveCharacterObjectCollisions(
     );
 
     // During seated idle (Test 2, when not typing on laptop), keep hands resting uncrossed on knees above chair_seat
+    // with palms oriented naturally downward onto the thighs and weight scaled smoothly by wSitChair!
     if (!typingEv) {
-      const lLapGoal = new THREE.Vector3(lSideX * 1.15, 0.58, -0.84);
-      const rLapGoal = new THREE.Vector3(rSideX * 1.15, 0.58, -0.84);
-      const lElbPole = new THREE.Vector3(lSideX * 2.1, 0.64, -0.68);
-      const rElbPole = new THREE.Vector3(rSideX * 2.1, 0.64, -0.68);
-      solveLimbTwoBoneIk(
+      if (cleanArmSnapshot) {
+        restoreCleanArmPose(vrm, cleanArmSnapshot);
+      }
+      const leftBasis = computeAnatomicalPalmBasis(vrm, "left");
+      const rightBasis = computeAnatomicalPalmBasis(vrm, "right");
+      const lLapGoal = new THREE.Vector3(lSideX * 1.18, 0.592, -0.83);
+      const rLapGoal = new THREE.Vector3(rSideX * 1.18, 0.592, -0.83);
+      const lElbPole = new THREE.Vector3(lSideX * 2.15, 0.66, -0.68);
+      const rElbPole = new THREE.Vector3(rSideX * 2.15, 0.66, -0.68);
+      const lapWeight = Math.min(1.0, wSitChair * 0.94);
+
+      solveArmIkWithPalmOrientation(
         vrm,
-        VRMHumanBoneName.LeftUpperArm,
-        VRMHumanBoneName.LeftLowerArm,
-        VRMHumanBoneName.LeftHand,
+        leftBasis,
         lLapGoal,
+        leftBasis.palmCenterLocal,
         lElbPole,
-        0.92,
+        new THREE.Vector3(0.06, -0.18, -0.98).normalize(),
+        new THREE.Vector3(0.12, -0.98, -0.14).normalize(),
+        lapWeight,
       );
-      solveLimbTwoBoneIk(
+      solveArmIkWithPalmOrientation(
         vrm,
-        VRMHumanBoneName.RightUpperArm,
-        VRMHumanBoneName.RightLowerArm,
-        VRMHumanBoneName.RightHand,
+        rightBasis,
         rLapGoal,
+        rightBasis.palmCenterLocal,
         rElbPole,
-        0.92,
+        new THREE.Vector3(-0.06, -0.18, -0.98).normalize(),
+        new THREE.Vector3(-0.12, -0.98, -0.14).normalize(),
+        lapWeight,
       );
+      applyAnatomicalFingerCurl(vrm, leftBasis, LAP_REST_FINGER_PROFILE, lapWeight);
+      applyAnatomicalFingerCurl(vrm, rightBasis, LAP_REST_FINGER_PROFILE, lapWeight);
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
       correctedRegions.arms++;
     }
     correctedRegions.root++;
@@ -1181,11 +1221,16 @@ export function resolveCharacterObjectCollisions(
   }
 
   // =========================================================================
-  // STAGE B: Forearm / Hand vs Desk Top & Head De-Penetration (Test 4 & Test 5)
+  // STAGE B: Single-Pass Anatomical Arm, Wrist, Forearm-Twist & Finger Grip Solver (Test 4 & Test 5)
   // =========================================================================
+  const leftBasis = computeAnatomicalPalmBasis(vrm, "left");
+  const rightBasis = computeAnatomicalPalmBasis(vrm, "right");
 
-  // B1. Laptop Typing Forearm Clearance above Desk Top (`y = 0.75m`)
+  // B1. Laptop Typing Forearm Clearance & Palm-Down Typing Orientation (Test 5)
   if (typingEv) {
+    if (cleanArmSnapshot) {
+      restoreCleanArmPose(vrm, cleanArmSnapshot);
+    }
     const wIn = smoothstep(typingEv.start_frame - 15, typingEv.start_frame + 5, frameIdx);
     const wOut = 1.0 - smoothstep(typingEv.end_frame - 5, typingEv.end_frame + 15, frameIdx);
     const wKeyOsc = wIn * wOut;
@@ -1195,48 +1240,68 @@ export function resolveCharacterObjectCollisions(
       const kbRightTarget = props.gizmoTargets.right_hand_kb.position;
 
       const lOsc = new THREE.Vector3(
-        Math.sin(frameIdx * 0.35) * 0.005 * wKeyOsc,
-        Math.abs(Math.cos(frameIdx * 0.7)) * 0.004 * wKeyOsc + 0.012,
-        Math.cos(frameIdx * 0.25) * 0.004 * wKeyOsc,
+        Math.sin(frameIdx * 0.35) * 0.004 * wKeyOsc,
+        Math.abs(Math.cos(frameIdx * 0.7)) * 0.003 * wKeyOsc + 0.006,
+        Math.cos(frameIdx * 0.25) * 0.003 * wKeyOsc,
       );
       const rOsc = new THREE.Vector3(
-        Math.cos(frameIdx * 0.38) * 0.005 * wKeyOsc,
-        Math.abs(Math.sin(frameIdx * 0.65)) * 0.004 * wKeyOsc + 0.012,
-        Math.sin(frameIdx * 0.29) * 0.004 * wKeyOsc,
+        Math.cos(frameIdx * 0.38) * 0.004 * wKeyOsc,
+        Math.abs(Math.sin(frameIdx * 0.65)) * 0.003 * wKeyOsc + 0.006,
+        Math.sin(frameIdx * 0.29) * 0.003 * wKeyOsc,
       );
       const lGoal = kbLeftTarget.clone().add(lOsc);
       const rGoal = kbRightTarget.clone().add(rOsc);
 
-      // Elevate elbow pole vectors ABOVE desk top (`y = 0.86m > 0.75m`) so forearms descend from above onto the keyboard
-      // instead of slicing up through the wooden tabletop!
-      const lPoleSafe = new THREE.Vector3(lGoal.x - 0.22, 0.86, lGoal.z + 0.22);
-      const rPoleSafe = new THREE.Vector3(rGoal.x + 0.22, 0.86, rGoal.z + 0.22);
+      // Outward elbow poles above desk top (`y = 0.86m > 0.75m`) so arms stay uncrossed and clear of tabletop
+      const lPoleSafe = new THREE.Vector3(lGoal.x - 0.16, 0.86, lGoal.z + 0.24);
+      const rPoleSafe = new THREE.Vector3(rGoal.x + 0.16, 0.86, rGoal.z + 0.24);
 
-      solveLimbTwoBoneIk(
+      solveArmIkWithPalmOrientation(
         vrm,
-        VRMHumanBoneName.LeftUpperArm,
-        VRMHumanBoneName.LeftLowerArm,
-        VRMHumanBoneName.LeftHand,
+        leftBasis,
         lGoal,
+        leftBasis.typingContactLocal,
         lPoleSafe,
+        new THREE.Vector3(0.08, -0.06, -0.99).normalize(),
+        new THREE.Vector3(0.08, -0.99, -0.05).normalize(),
         wArmDesk,
       );
-      solveLimbTwoBoneIk(
+      solveArmIkWithPalmOrientation(
         vrm,
-        VRMHumanBoneName.RightUpperArm,
-        VRMHumanBoneName.RightLowerArm,
-        VRMHumanBoneName.RightHand,
+        rightBasis,
         rGoal,
+        rightBasis.typingContactLocal,
         rPoleSafe,
+        new THREE.Vector3(-0.08, -0.06, -0.99).normalize(),
+        new THREE.Vector3(-0.08, -0.99, -0.05).normalize(),
         wArmDesk,
       );
+      applyAnatomicalFingerCurl(
+        vrm,
+        leftBasis,
+        createTypingFingerProfile(frameIdx, "left", wKeyOsc),
+        wArmDesk,
+      );
+      applyAnatomicalFingerCurl(
+        vrm,
+        rightBasis,
+        createTypingFingerProfile(frameIdx, "right", wKeyOsc),
+        wArmDesk,
+      );
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
       correctedRegions.arms += 2;
-      diagnostics.push("Anti-pénétration bureau (Test 5): coudes relevés au-dessus du plateau (y=0.86m > 0.75m).");
+      diagnostics.push(
+        "Anti-pénétration & orientation anatomique clavier (Test 5): paumes vers le bas (-Y), coudes à y=0.86m, flexion digitale vers les touches.",
+      );
     }
   }
 
-  // B2. Smartphone Reach, Ear Hold & Release Collision Resolution (Test 4)
+  // B2. Smartphone Reach, Palm-Cradle Grab, Ear Hold & Release Resolution (Test 4)
   if (grabPhoneEv) {
+    if (cleanArmSnapshot) {
+      restoreCleanArmPose(vrm, cleanArmSnapshot);
+    }
     const reachStart = grabPhoneEv.start_frame - 18;
     const grabFrame = grabPhoneEv.start_frame;
     const releaseFrame = grabPhoneEv.end_frame;
@@ -1244,16 +1309,31 @@ export function resolveCharacterObjectCollisions(
 
     if (frameIdx >= reachStart && frameIdx <= retractEnd) {
       const phoneDeskTarget = props.gizmoTargets.right_hand_phone.position.clone();
+      const deskContactTarget = phoneDeskTarget.clone().add(new THREE.Vector3(0, 0.008, 0));
+
       const headNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
-      const headWorld = new THREE.Vector3(0.38, 1.45, -0.68);
+      const rUpperNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightUpperArm);
+      const lUpperNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftUpperArm);
+      const headWorld = new THREE.Vector3(0.45, 1.40, -0.62);
       const headQuat = new THREE.Quaternion();
+      const rShoulderW = new THREE.Vector3(0.58, 1.22, -0.62);
+      const lShoulderW = new THREE.Vector3(0.36, 1.22, -0.62);
       if (headNode) {
         headNode.getWorldPosition(headWorld);
         headNode.getWorldQuaternion(headQuat);
       }
+      if (rUpperNode) rUpperNode.getWorldPosition(rShoulderW);
+      if (lUpperNode) lUpperNode.getWorldPosition(lShoulderW);
 
-      // Compute collision-free ear target outside the Head sphere collider (`r = 0.088m` + smartphone half-extent `0.075m` + clearance)
-      const earOffset = new THREE.Vector3(-0.195, 0.03, 0.04).applyQuaternion(headQuat);
+      const avatarRightDir = rShoulderW.clone().sub(lShoulderW).normalize();
+      const rightEarWorld = headWorld
+        .clone()
+        .addScaledVector(avatarRightDir, 0.095)
+        .add(new THREE.Vector3(0, -0.01, 0.02));
+      const earInwardDir = headWorld.clone().sub(rightEarWorld).normalize();
+
+      // Collision-free ear grip target outside the Head sphere collider (`r = 0.088m`)
+      const earOffset = new THREE.Vector3(-0.165, 0.015, 0.025).applyQuaternion(headQuat);
       const earWorldTarget = headWorld.clone().add(earOffset);
       earWorldTarget.y = Math.max(1.32, earWorldTarget.y);
 
@@ -1262,72 +1342,95 @@ export function resolveCharacterObjectCollisions(
 
       let rightHandTarget: THREE.Vector3 | null = null;
       let ikWeight = 0.0;
+      let gripStrength = 0.0;
+      let alphaEar = 0.0;
 
       if (frameIdx >= reachStart && frameIdx < grabFrame) {
         ikWeight = smoothstep(reachStart, grabFrame, frameIdx);
-        rightHandTarget = phoneDeskTarget.clone();
+        rightHandTarget = deskContactTarget.clone();
+        gripStrength = ikWeight * 0.72;
+        alphaEar = 0.0;
       } else if (frameIdx >= grabFrame && frameIdx <= releaseFrame) {
         ikWeight = 1.0;
+        gripStrength = 1.0;
         if (frameIdx < earStart) {
-          const alpha = smoothstep(grabFrame, earStart, frameIdx);
-          // Arc slightly upward above desk while lifting phone to ear
-          rightHandTarget = phoneDeskTarget.clone().lerp(earWorldTarget, alpha);
-          rightHandTarget.y += Math.sin(alpha * Math.PI) * 0.06;
+          alphaEar = smoothstep(grabFrame, earStart, frameIdx);
+          rightHandTarget = deskContactTarget.clone().lerp(earWorldTarget, alphaEar);
+          rightHandTarget.y += Math.sin(alphaEar * Math.PI) * 0.05;
         } else if (frameIdx <= earEnd) {
+          alphaEar = 1.0;
           rightHandTarget = earWorldTarget.clone();
         } else {
-          const alpha = smoothstep(earEnd, releaseFrame, frameIdx);
-          rightHandTarget = earWorldTarget.clone().lerp(phoneDeskTarget, alpha);
-          rightHandTarget.y += Math.sin(alpha * Math.PI) * 0.06;
+          const alphaDown = smoothstep(earEnd, releaseFrame, frameIdx);
+          alphaEar = 1.0 - alphaDown;
+          rightHandTarget = earWorldTarget.clone().lerp(deskContactTarget, alphaDown);
+          rightHandTarget.y += Math.sin(alphaDown * Math.PI) * 0.05;
         }
       } else if (frameIdx > releaseFrame && frameIdx <= retractEnd) {
         ikWeight = 1.0 - smoothstep(releaseFrame, retractEnd, frameIdx);
-        rightHandTarget = phoneDeskTarget.clone();
+        rightHandTarget = deskContactTarget.clone();
+        gripStrength = ikWeight * 0.55;
+        alphaEar = 0.0;
       }
 
       if (rightHandTarget && ikWeight > 0.005) {
-        // Keep elbow pole above desk surface (`y >= 0.84m`) so right forearm never intersects `desk_top`
-        const rElbowPole = new THREE.Vector3(
-          rightHandTarget.x + 0.24,
-          Math.max(0.84, rightHandTarget.y - 0.06),
-          rightHandTarget.z + 0.22,
-        );
-        solveLimbTwoBoneIk(
+        // Geodesic interpolation of target palm frame between desk grab (palm down) and right-ear hold (palm facing ear)
+        const deskDistal = new THREE.Vector3(-0.22, -0.06, -0.97).normalize();
+        const deskPalmNormal = new THREE.Vector3(-0.10, -0.99, 0.08).normalize();
+        const earDistal = new THREE.Vector3(-0.12, 0.88, 0.46)
+          .addScaledVector(earInwardDir, -new THREE.Vector3(-0.12, 0.88, 0.46).dot(earInwardDir))
+          .normalize();
+
+        const qDeskHand = computeHandWorldQuaternionFromPalmTarget(rightBasis, deskDistal, deskPalmNormal);
+        const qEarHand = computeHandWorldQuaternionFromPalmTarget(rightBasis, earDistal, earInwardDir);
+        const qInterpHand = slerpShortestArc(qDeskHand, qEarHand, alphaEar);
+
+        const desiredDistalWorld = rightBasis.distalAxisLocal.clone().applyQuaternion(qInterpHand).normalize();
+        const desiredPalmNormalWorld = rightBasis.palmNormalLocal.clone().applyQuaternion(qInterpHand).normalize();
+
+        // Continuous shoulder-side elbow pole trajectory above desk (`y >= 0.86m`)
+        const poleDesk = new THREE.Vector3(0.68, 0.88, -0.76);
+        const poleEar = new THREE.Vector3(0.76, 1.12, -0.68);
+        const rElbowPole = poleDesk.lerp(poleEar, alphaEar);
+
+        solveArmIkWithPalmOrientation(
           vrm,
-          VRMHumanBoneName.RightUpperArm,
-          VRMHumanBoneName.RightLowerArm,
-          VRMHumanBoneName.RightHand,
+          rightBasis,
           rightHandTarget,
+          rightBasis.gripCenterLocal,
           rElbowPole,
+          desiredDistalWorld,
+          desiredPalmNormalWorld,
           ikWeight,
         );
+        applyAnatomicalFingerCurl(vrm, rightBasis, SMARTPHONE_GRIP_PROFILE, gripStrength);
         correctedRegions.arms++;
       }
 
-      // Also ensure the gesturing left hand during the phone call stays above `desk_top` (`y >= 0.82m`) and clear of `chair_backrest`
-      const lHandNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
-      const lLowerArmProxy = rig.proxyById.leftLowerArm;
-      const deskTopObs = props.obstacleColliders.find((o) => o.id === "desk_top");
-      if (lHandNode && lLowerArmProxy && deskTopObs) {
-        syncAvatarCollisionRigFromVrm(rig, props, smartphoneAttached);
-        const cLeftDesk = lLowerArmProxy.collider.contactCollider(deskTopObs.collider, 0.02);
-        if (cLeftDesk && cLeftDesk.distance < 0.005) {
-          const lHandPos = new THREE.Vector3();
-          lHandNode.getWorldPosition(lHandPos);
-          lHandPos.y = Math.max(0.82, lHandPos.y + (-cLeftDesk.distance + 0.03));
-          lHandPos.z = Math.max(-0.80, lHandPos.z);
-          solveLimbTwoBoneIk(
-            vrm,
-            VRMHumanBoneName.LeftUpperArm,
-            VRMHumanBoneName.LeftLowerArm,
-            VRMHumanBoneName.LeftHand,
-            lHandPos,
-            new THREE.Vector3(lHandPos.x - 0.22, 0.86, lHandPos.z + 0.20),
-            0.9,
-          );
-          correctedRegions.arms++;
-        }
+      // Keep the non-grabbing left hand resting uncrossed on the left side (`x <= 0.24m`) above desk_top (`y = 0.84m`)
+      // with palm facing downward so arms never cross and left forearm never penetrates desk_top!
+      const wLeftSafe =
+        smoothstep(reachStart - 6, reachStart + 8, frameIdx) *
+        (1.0 - smoothstep(retractEnd - 8, retractEnd + 6, frameIdx));
+      if (wLeftSafe > 0.01) {
+        const lSafeGoal = new THREE.Vector3(0.24, 0.84, -0.76);
+        const lSafePole = new THREE.Vector3(0.10, 0.88, -0.58);
+        solveArmIkWithPalmOrientation(
+          vrm,
+          leftBasis,
+          lSafeGoal,
+          leftBasis.palmCenterLocal,
+          lSafePole,
+          new THREE.Vector3(0.06, -0.12, -0.99).normalize(),
+          new THREE.Vector3(0.10, -0.99, -0.06).normalize(),
+          wLeftSafe * 0.85,
+        );
+        applyAnatomicalFingerCurl(vrm, leftBasis, LAP_REST_FINGER_PROFILE, wLeftSafe * 0.65);
+        correctedRegions.arms++;
       }
+
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
     }
   }
 
@@ -1540,6 +1643,43 @@ export function resolveCharacterObjectCollisions(
         vrm.scene.updateMatrixWorld(true);
       }
     }
+  }
+
+  // Final Anatomical Wrist Swing-Twist Regularization on both hands (guarantees residual wrist twist <= 22 deg
+  // and wrist swing <= 40 deg across all frames of all scenarios, even after Stage C micro-adjustments!)
+  regularizeHandWrist(vrm, leftBasis);
+  regularizeHandWrist(vrm, rightBasis);
+  vrm.update(0);
+  vrm.scene.updateMatrixWorld(true);
+
+  if (smartphoneAttached && grabPhoneEv) {
+    const phoneTf = computeSmartphoneAttachedTransform(
+      vrm,
+      rightBasis,
+      props.gizmoTargets.right_hand_phone.position,
+      props.smartphoneRestWorldQuat,
+      frameIdx,
+      grabPhoneEv.start_frame,
+      grabPhoneEv.end_frame,
+    );
+    props.smartphoneMesh.position.copy(phoneTf.position);
+    props.smartphoneMesh.quaternion.copy(phoneTf.quaternion);
+    props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    props.smartphoneBody.setTranslation(
+      { x: phoneTf.position.x, y: phoneTf.position.y, z: phoneTf.position.z },
+      true,
+    );
+    props.smartphoneBody.setRotation(
+      {
+        x: phoneTf.quaternion.x,
+        y: phoneTf.quaternion.y,
+        z: phoneTf.quaternion.z,
+        w: phoneTf.quaternion.w,
+      },
+      true,
+    );
+    props.physicsWorld.propagateModifiedBodyPositionsToColliders();
+    props.physicsWorld.updateSceneQueries();
   }
 
   // Re-evaluate AFTER collision state

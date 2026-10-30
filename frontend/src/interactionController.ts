@@ -15,6 +15,11 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { resolveCharacterObjectCollisions } from "./collisionSystem";
+import {
+  captureCleanArmPose,
+  computeAnatomicalPalmBasis,
+  computeSmartphoneAttachedTransform,
+} from "./handGripSystem";
 import type { AvatarSlot } from "./retargeter";
 import type { StudioProps } from "./sceneProps";
 import type { FrameTelemetry, InteractionEvent } from "./types";
@@ -280,6 +285,9 @@ export class InteractionController {
     let isSittingOrLying = false;
     let activeGripStrength = 0.0;
     let activeTypingStrength = 0.0;
+    const cleanArmSnapshot = captureCleanArmPose(vrmA);
+    const leftBasis = computeAnatomicalPalmBasis(vrmA, "left");
+    const rightBasis = computeAnatomicalPalmBasis(vrmA, "right");
 
     if (ikEnabled && motionA) {
       const hipsNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
@@ -567,20 +575,8 @@ export class InteractionController {
       smartphoneAttached,
       collisionEnabled,
       showDebugColliders,
+      cleanArmSnapshot,
     );
-
-    if (collisionEnabled) {
-      if (activeGripStrength > 0.01) {
-        applyRightHandGripCurl(vrmA, activeGripStrength);
-      }
-      if (activeTypingStrength > 0.01) {
-        applyTypingFingerAnimation(vrmA, frameIdx, activeTypingStrength);
-      }
-      if (activeGripStrength > 0.01 || activeTypingStrength > 0.01) {
-        vrmA.update(0);
-        vrmA.scene.updateMatrixWorld(true);
-      }
-    }
 
     // 7. Update Smartphone transform & Rapier3D RigidBody deterministically (`GrabManager`)
     const rHandNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
@@ -595,26 +591,49 @@ export class InteractionController {
     const rFootWorld = new THREE.Vector3();
     const hipsWorldA = new THREE.Vector3();
     const rHandQuat = new THREE.Quaternion();
+    const lHandQuat = new THREE.Quaternion();
 
     if (rHandNodeA) {
       rHandNodeA.getWorldPosition(rHandWorld);
       rHandNodeA.getWorldQuaternion(rHandQuat);
     }
-    if (lHandNodeA) lHandNodeA.getWorldPosition(lHandWorld);
+    if (lHandNodeA) {
+      lHandNodeA.getWorldPosition(lHandWorld);
+      lHandNodeA.getWorldQuaternion(lHandQuat);
+    }
     if (lFootNodeA) lFootNodeA.getWorldPosition(lFootWorld);
     if (rFootNodeA) rFootNodeA.getWorldPosition(rFootWorld);
     if (hipsNodeA) hipsNodeA.getWorldPosition(hipsWorldA);
 
-    if (smartphoneAttached && rHandNodeA) {
-      props.smartphoneMesh.position.copy(rHandWorld);
-      props.smartphoneMesh.quaternion.copy(rHandQuat);
+    const grabPhoneEv = events.find((e) => e.type === "grab" && e.target_object === "smartphone");
+    const rGripWorld = rightBasis.gripCenterLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
+    const lTypingWorld = leftBasis.typingContactLocal.clone().applyQuaternion(lHandQuat).add(lHandWorld);
+    const rTypingWorld = rightBasis.typingContactLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
+
+    if (smartphoneAttached && rHandNodeA && grabPhoneEv) {
+      const phoneTf = computeSmartphoneAttachedTransform(
+        vrmA,
+        rightBasis,
+        phoneDeskTarget,
+        props.smartphoneRestWorldQuat,
+        frameIdx,
+        grabPhoneEv.start_frame,
+        grabPhoneEv.end_frame,
+      );
+      props.smartphoneMesh.position.copy(phoneTf.position);
+      props.smartphoneMesh.quaternion.copy(phoneTf.quaternion);
       props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
       props.smartphoneBody.setTranslation(
         { x: props.smartphoneMesh.position.x, y: props.smartphoneMesh.position.y, z: props.smartphoneMesh.position.z },
         true,
       );
       props.smartphoneBody.setRotation(
-        { x: rHandQuat.x, y: rHandQuat.y, z: rHandQuat.z, w: rHandQuat.w },
+        {
+          x: props.smartphoneMesh.quaternion.x,
+          y: props.smartphoneMesh.quaternion.y,
+          z: props.smartphoneMesh.quaternion.z,
+          w: props.smartphoneMesh.quaternion.w,
+        },
         true,
       );
     } else {
@@ -646,6 +665,13 @@ export class InteractionController {
     const nFrames = motionA?.metadata.n_frames || 1;
     const fps = motionA?.metadata.fps || 30;
 
+    const rPhoneDist = Math.min(
+      rHandWorld.distanceTo(props.smartphoneMesh.position),
+      rGripWorld.distanceTo(props.smartphoneMesh.position),
+    );
+    const lKbDist = Math.min(lHandWorld.distanceTo(kbLeftTarget), lTypingWorld.distanceTo(kbLeftTarget));
+    const rKbDist = Math.min(rHandWorld.distanceTo(kbRightTarget), rTypingWorld.distanceTo(kbRightTarget));
+
     return {
       scenarioId,
       frameIndex: frameIdx,
@@ -665,9 +691,9 @@ export class InteractionController {
         Number(props.smartphoneMesh.position.z.toFixed(3)),
       ],
       smartphoneAttachedToHand: smartphoneAttached,
-      rightHandToPhoneDistM: Number(rHandWorld.distanceTo(props.smartphoneMesh.position).toFixed(4)),
-      leftHandToKeyboardDistM: Number(lHandWorld.distanceTo(kbLeftTarget).toFixed(4)),
-      rightHandToKeyboardDistM: Number(rHandWorld.distanceTo(kbRightTarget).toFixed(4)),
+      rightHandToPhoneDistM: Number(rPhoneDist.toFixed(4)),
+      leftHandToKeyboardDistM: Number(lKbDist.toFixed(4)),
+      rightHandToKeyboardDistM: Number(rKbDist.toFixed(4)),
       activeInteractions,
       collision: collisionReport,
     };

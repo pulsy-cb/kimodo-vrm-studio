@@ -331,13 +331,54 @@ async function main() {
     t4Ear.collision.resolvedMaxPenetrationM <= 0.005,
     `Test 4 frame 115 penetration too high: ${t4Ear.collision.resolvedMaxPenetrationM}`,
   );
-  // Verify A -> B -> A seek determinism
+  // Verify A -> B -> A seek determinism (positions + hand/finger/smartphone quaternions)
   const seekDiff = Math.hypot(
     t4Before.rightHandWorldPosA[0] - t4SeekBack.rightHandWorldPosA[0],
     t4Before.rightHandWorldPosA[1] - t4SeekBack.rightHandWorldPosA[1],
     t4Before.rightHandWorldPosA[2] - t4SeekBack.rightHandWorldPosA[2],
   );
   assert(seekDiff < 1e-4 && t4SeekBack.smartphoneAttachedToHand === false, `Seek A->B->A drift: ${seekDiff}`);
+
+  const handQuatSeekAudit = await page.evaluate(() => {
+    const dbg = window.__KIMODO_STUDIO__._debug;
+    const vrm = dbg.slotA.vrm;
+    const phone = dbg.props.smartphoneMesh;
+    const sampleQuats = (f) => {
+      window.__KIMODO_STUDIO__.seekToFrame(f, true);
+      const rHand = vrm.humanoid.getNormalizedBoneNode("rightHand");
+      const rIdx = vrm.humanoid.getNormalizedBoneNode("rightIndexProximal");
+      const lHand = vrm.humanoid.getNormalizedBoneNode("leftHand");
+      return {
+        rHandQ: rHand.quaternion.toArray(),
+        rIdxQ: rIdx.quaternion.toArray(),
+        lHandQ: lHand.quaternion.toArray(),
+        phoneP: phone.position.toArray(),
+        phoneQ: phone.quaternion.toArray(),
+      };
+    };
+    const snapA1 = sampleQuats(50);
+    const snapB = sampleQuats(115);
+    const snapC = sampleQuats(195);
+    const snapA2 = sampleQuats(50);
+
+    const maxArrDiff = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+    return {
+      rHandQuatDiff: maxArrDiff(snapA1.rHandQ, snapA2.rHandQ),
+      rIdxQuatDiff: maxArrDiff(snapA1.rIdxQ, snapA2.rIdxQ),
+      lHandQuatDiff: maxArrDiff(snapA1.lHandQ, snapA2.lHandQ),
+      phonePosDiff: maxArrDiff(snapA1.phoneP, snapA2.phoneP),
+      phoneQuatDiff: maxArrDiff(snapA1.phoneQ, snapA2.phoneQ),
+      bPhoneY: snapB.phoneP[1],
+      cPhoneY: snapC.phoneP[1],
+    };
+  });
+  assert(
+    handQuatSeekAudit.rHandQuatDiff < 1e-6 &&
+      handQuatSeekAudit.rIdxQuatDiff < 1e-6 &&
+      handQuatSeekAudit.phonePosDiff < 1e-6 &&
+      handQuatSeekAudit.phoneQuatDiff < 1e-6,
+    `Hand/Finger/Phone quaternion seek A->B->A non-deterministic: ${JSON.stringify(handQuatSeekAudit)}`,
+  );
 
   // Play a short live animation burst of Test 4 for the recorded video
   await page.evaluate(() => {
@@ -350,6 +391,7 @@ async function main() {
   scenarioChecks.test4_phone_call = {
     passed: true,
     seek_aba_drift_m: seekDiff,
+    hand_quat_seek_aba_audit: handQuatSeekAudit,
     collision_audit: beforeAfterAudit.test4_phone_call,
     frame_20_desk: t4Before,
     frame_50_grab: t4Grab,

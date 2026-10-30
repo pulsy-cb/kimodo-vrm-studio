@@ -21,9 +21,12 @@ kimodo-vrm-studio/
 │   │   └── test_outputs/   # Les 6 scénarios générés sur GPU L4 (.bvh, .npz, .json + scenarios_manifest.json)
 │   └── src/
 │       ├── main.ts                  # Scène Three.js, OrbitControls, TransformControls, Timeline & API Cloud
-│       ├── sceneProps.ts            # Mobilier métrique exact + monde physique Rapier3D
+│       ├── sceneProps.ts            # Mobilier métrique exact + colliders composites Rapier3D + debug wireframes
+│       ├── collisionSystem.ts       # Rig articulé 16-os Rapier3D, KinematicCharacterController, audit SkinnedMesh & dé-pénétration
 │       ├── retargeter.ts            # KimodoVRMRetargeter (vrm_json + parseur .BVH direct, 1 ou 2 avatars)
 │       └── interactionController.ts # Solveur IK VRM 2-os, GrabManager smartphone, frappe clavier, assise/lit
+├── docs/
+│   └── collision-system.md          # Documentation technique du moteur de collision articulé Rapier3D + VRM
 ├── scripts/
 │   ├── fetch-vrm.mjs            # Téléchargement et audit SHA256/licence de l'avatar VRM 1.0
 │   ├── serve_studio.py          # Serveur loopback sécurisé (127.0.0.1:5192) + reverse-proxy Modal L4
@@ -31,8 +34,9 @@ kimodo-vrm-studio/
 │   └── stop_public_tunnel.sh    # Arrêt propre scopé par fichiers PID (.local/*.pid)
 └── tests/
     ├── test_backend_units.py          # Tests unitaires pytest (schémas, IK SOMA77, calibration BVH/NPZ)
-    ├── run_all_scenarios.py           # Génération réelle et audit des 6 scénarios sur GPU Modal L4
-    └── verify_frontend_playwright.mjs # Vérification Playwright headless (6 scènes, IK, A->B->A seek, captures)
+    ├── test_collision_wasm.mjs        # Tests unitaires réels Rapier3D WASM (sans mock)
+    ├── run_all_scenarios.py           # Génération réelle et audit des 6 scénarios sur GPU Modal
+    └── verify_frontend_playwright.mjs # Vérification Playwright headless (6 scènes, collisions BEFORE/AFTER, captures)
 ```
 
 ---
@@ -44,16 +48,27 @@ kimodo-vrm-studio/
 | `Desk` (Bureau) | `(0.0, 0.0, -1.2)` | Plateau supérieur à `y = 0.75m`, collider fixe Rapier3D |
 | `Laptop` (Ordinateur portable) | `(0.0, 0.76, -1.1)` | Cibles clavier : main gauche `(-0.12, 0.78, -1.05)`, main droite `(0.12, 0.78, -1.05)` |
 | `Smartphone` | `(0.35, 0.76, -1.0)` | RigidBody cinématique Rapier3D + `GrabManager` (attachement `rightHand` + flexion doigts) |
-| `Chair` (Chaise) | `(0.0, 0.0, -0.65)` | Surface d'assise à `y = 0.46m`, orientée vers le bureau (`-Z`) |
-| `Bed` (Lit) | `(2.0, 0.0, 0.0)` | Surface du matelas à `y = 0.50m`, oreiller à `(2.0, 0.54, -0.72)` |
+| `Chair` (Chaise) | `(0.0, 0.0, -0.65)` | Surface d'assise à `y = 0.46m`, dossier `y = 0.72m`, 4 pieds séparés |
+| `Bed` (Lit) | `(2.0, 0.0, 0.0)` | Surface du matelas à `y = 0.50m`, oreiller à `(2.0, 0.54, -0.72)`, tête de lit |
+
+---
+
+## 2.5 Système de Collision Personnage-Objets (Rapier3D + VRM)
+
+Documentation complète : [`docs/collision-system.md`](docs/collision-system.md)
+
+- **Colliders composites du mobilier** (`sceneProps.ts`) : plateau et 4 pieds séparés pour le bureau (espace libre sous le plateau pour les jambes), assise + dossier + 4 pieds pour la chaise, matelas + oreiller + tête de lit pour le lit, base + écran pour l'ordinateur portable, et `RigidBody` hybride `Dynamic`/`KinematicPositionBased` pour le smartphone.
+- **Rig de collision articulé 16-os + `KinematicCharacterController`** (`collisionSystem.ts`) : capsules et sphères anatomiques calibrées sur le squelette VRM en pose de repos, couplées à une passe d'évitement racine (`computeColliderMovement`), une résolution IK 2-os tenant compte des obstacles (plateau du bureau, assise, matelas/oreiller, tête/oreille), un audit direct des sommets déformés `THREE.SkinnedMesh.getVertexPosition` et une dé-pénétration itérative bornée (`contactCollider`).
+- **Contrôles UI & API programmatique** : cases à cocher `#chk-collision-enabled` (comparaison BEFORE/AFTER en temps réel) et `#chk-debug-colliders` (wireframes des colliders Rapier3D), encart `#collision-diagnostic-box`, et méthodes `window.__KIMODO_STUDIO__.setCollisionEnabled(bool)` / `setDebugColliders(bool)`.
 
 ---
 
 ## 3. Commandes d'Exécution
 
-### Tests unitaires Backend (hors-ligne)
+### Tests unitaires Backend (hors-ligne) & Tests Rapier3D WASM
 ```bash
 ./.venv/bin/pytest tests/test_backend_units.py -v
+node tests/test_collision_wasm.mjs
 ```
 
 ### Déploiement Modal GPU L4 & Génération des 6 Scénarios

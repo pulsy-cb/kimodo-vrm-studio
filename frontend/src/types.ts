@@ -77,6 +77,36 @@ export interface ScenariosManifest {
   scenarios: ScenarioManifestEntry[];
 }
 
+export interface CollisionContactPair {
+  avatarId: "avatar_a" | "avatar_b";
+  bodySegment: string;
+  bodyRegion: "root" | "torso" | "head" | "arms" | "legs";
+  obstacleId: string;
+  signedDistanceM: number;
+  penetrationDepthM: number;
+  normalWorld: [number, number, number];
+  pointOnBodyWorld: [number, number, number];
+  pointOnObstacleWorld: [number, number, number];
+  intentionalSupport: boolean;
+}
+
+export interface CollisionFrameReport {
+  collisionEnabled: boolean;
+  rawMaxPenetrationM: number;
+  resolvedMaxPenetrationM: number;
+  rawMeshMaxPenetrationM: number;
+  resolvedMeshMaxPenetrationM: number;
+  rawPenetratingPairCount: number;
+  resolvedPenetratingPairCount: number;
+  activeSupportContactCount: number;
+  rootDisplacementDeltaM: number;
+  correctedRegions: Record<"root" | "torso" | "head" | "arms" | "legs", number>;
+  worstRawPair: string | null;
+  worstResolvedPair: string | null;
+  contacts: CollisionContactPair[];
+  diagnostics: string[];
+}
+
 export interface FrameTelemetry {
   scenarioId: string;
   frameIndex: number;
@@ -96,4 +126,5 @@ export interface FrameTelemetry {
   leftHandToKeyboardDistM: number;
   rightHandToKeyboardDistM: number;
   activeInteractions: string[];
+  collision?: CollisionFrameReport;
 }

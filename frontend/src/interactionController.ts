@@ -11,8 +11,10 @@
  * - Ground foot-lock & anti-penetration clamp
  */
 
+import RAPIER from "@dimforge/rapier3d-compat";
 import { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
+import { resolveCharacterObjectCollisions } from "./collisionSystem";
 import type { AvatarSlot } from "./retargeter";
 import type { StudioProps } from "./sceneProps";
 import type { FrameTelemetry, InteractionEvent } from "./types";
@@ -259,6 +261,8 @@ export class InteractionController {
     frameIdx: number,
     props: StudioProps,
     ikEnabled: boolean,
+    collisionEnabled = true,
+    showDebugColliders = false,
   ): FrameTelemetry {
     const vrmA = slotA.vrm;
     const motionA = slotA.motion;
@@ -274,6 +278,8 @@ export class InteractionController {
 
     let smartphoneAttached = false;
     let isSittingOrLying = false;
+    let activeGripStrength = 0.0;
+    let activeTypingStrength = 0.0;
 
     if (ikEnabled && motionA) {
       const hipsNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
@@ -422,6 +428,7 @@ export class InteractionController {
             ikWeight,
           );
           applyRightHandGripCurl(vrmA, gripStrength);
+          activeGripStrength = gripStrength;
           vrmA.update(0);
           vrmA.scene.updateMatrixWorld(true);
         }
@@ -434,6 +441,7 @@ export class InteractionController {
         const wOut = 1.0 - smoothstep(typingEv.end_frame - 5, typingEv.end_frame + 15, frameIdx);
         const wType = wIn * wOut;
         if (wType > 0.01) {
+          activeTypingStrength = wType;
           activeInteractions.push(`typing:laptop(w=${wType.toFixed(2)})`);
           // Subtle lateral key-reach oscillation (+/- 6mm) around keyboard target coordinates
           const lOsc = new THREE.Vector3(
@@ -512,7 +520,69 @@ export class InteractionController {
       }
     }
 
-    // 5. Update Smartphone transform & Rapier3D RigidBody deterministically (`GrabManager`)
+    // 5. Pre-sync Smartphone Collider before Character-Object Collision Resolution
+    const rHandNodePre = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
+    const rHandPrePos = new THREE.Vector3();
+    const rHandPreQuat = new THREE.Quaternion();
+    if (rHandNodePre) {
+      rHandNodePre.getWorldPosition(rHandPrePos);
+      rHandNodePre.getWorldQuaternion(rHandPreQuat);
+    }
+    if (smartphoneAttached && rHandNodePre) {
+      props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+      props.smartphoneBody.setTranslation({ x: rHandPrePos.x, y: rHandPrePos.y, z: rHandPrePos.z }, true);
+      props.smartphoneBody.setRotation(
+        { x: rHandPreQuat.x, y: rHandPreQuat.y, z: rHandPreQuat.z, w: rHandPreQuat.w },
+        true,
+      );
+    } else {
+      props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      props.smartphoneBody.setTranslation(
+        { x: phoneDeskTarget.x, y: phoneDeskTarget.y, z: phoneDeskTarget.z },
+        true,
+      );
+      props.smartphoneBody.setRotation(
+        {
+          x: props.smartphoneRestWorldQuat.x,
+          y: props.smartphoneRestWorldQuat.y,
+          z: props.smartphoneRestWorldQuat.z,
+          w: props.smartphoneRestWorldQuat.w,
+        },
+        true,
+      );
+      props.smartphoneBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      props.smartphoneBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    props.physicsWorld.propagateModifiedBodyPositionsToColliders();
+    props.physicsWorld.updateSceneQueries();
+
+    // 6. Execute Articulated Character-Object Collision Detection & Physical Response (Rapier3D)
+    const collisionReport = resolveCharacterObjectCollisions(
+      slotA.collisionRig,
+      slotB && slotB.vrm.scene.visible ? slotB.collisionRig : null,
+      props,
+      events,
+      frameIdx,
+      slotA.restFootY,
+      smartphoneAttached,
+      collisionEnabled,
+      showDebugColliders,
+    );
+
+    if (collisionEnabled) {
+      if (activeGripStrength > 0.01) {
+        applyRightHandGripCurl(vrmA, activeGripStrength);
+      }
+      if (activeTypingStrength > 0.01) {
+        applyTypingFingerAnimation(vrmA, frameIdx, activeTypingStrength);
+      }
+      if (activeGripStrength > 0.01 || activeTypingStrength > 0.01) {
+        vrmA.update(0);
+        vrmA.scene.updateMatrixWorld(true);
+      }
+    }
+
+    // 7. Update Smartphone transform & Rapier3D RigidBody deterministically (`GrabManager`)
     const rHandNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
     const lHandNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
     const lFootNodeA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftFoot);
@@ -538,20 +608,29 @@ export class InteractionController {
     if (smartphoneAttached && rHandNodeA) {
       props.smartphoneMesh.position.copy(rHandWorld);
       props.smartphoneMesh.quaternion.copy(rHandQuat);
+      props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+      props.smartphoneBody.setTranslation(
+        { x: props.smartphoneMesh.position.x, y: props.smartphoneMesh.position.y, z: props.smartphoneMesh.position.z },
+        true,
+      );
+      props.smartphoneBody.setRotation(
+        { x: rHandQuat.x, y: rHandQuat.y, z: rHandQuat.z, w: rHandQuat.w },
+        true,
+      );
     } else {
+      // Step dynamic smartphone resting on desk surface while keeping exact rest XY/Z deterministic across seeks
+      props.physicsWorld.step();
       props.smartphoneMesh.position.copy(phoneDeskTarget);
       props.smartphoneMesh.quaternion.copy(props.smartphoneRestWorldQuat);
     }
     props.smartphoneMesh.updateMatrixWorld(true);
+    const phoneObstacle = props.obstacleColliders.find((o) => o.id === "smartphone");
+    if (phoneObstacle?.debugMesh) {
+      phoneObstacle.debugMesh.position.copy(props.smartphoneMesh.position);
+      phoneObstacle.debugMesh.quaternion.copy(props.smartphoneMesh.quaternion);
+    }
 
-    props.smartphoneBody.setNextKinematicTranslation({
-      x: props.smartphoneMesh.position.x,
-      y: props.smartphoneMesh.position.y,
-      z: props.smartphoneMesh.position.z,
-    });
-    props.physicsWorld.step();
-
-    // 6. Compute Avatar B telemetry if active (Scenario 6)
+    // 8. Compute Avatar B telemetry if active (Scenario 6)
     let hipsWorldB: [number, number, number] | null = null;
     let interAvatarDistM: number | null = null;
     if (slotB && slotB.vrm.scene.visible) {
@@ -590,6 +669,7 @@ export class InteractionController {
       leftHandToKeyboardDistM: Number(lHandWorld.distanceTo(kbLeftTarget).toFixed(4)),
       rightHandToKeyboardDistM: Number(rHandWorld.distanceTo(kbRightTarget).toFixed(4)),
       activeInteractions,
+      collision: collisionReport,
     };
   }
 }

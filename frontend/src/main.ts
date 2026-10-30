@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { createAvatarCollisionRig } from "./collisionSystem";
 import { InteractionController } from "./interactionController";
 import {
   AvatarSlot,
@@ -27,13 +28,15 @@ declare global {
       currentScenarioId: string;
       currentMode: "vrm_json" | "bvh";
       loadScenario: (scenarioId: string, mode?: "vrm_json" | "bvh") => Promise<void>;
-      seekToFrame: (frameIdx: number) => FrameTelemetry | null;
+      seekToFrame: (frameIdx: number, skipRender?: boolean) => FrameTelemetry | null;
       setPlaying: (playing: boolean) => void;
       resetToTPose: () => void;
       getTelemetry: () => FrameTelemetry | null;
       getPayloadPreview: () => Record<string, unknown>;
       setGizmoPosition: (targetKey: string, x: number, y: number, z: number) => void;
       setCameraPreset: (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => void;
+      setCollisionEnabled: (enabled: boolean) => FrameTelemetry | null;
+      setDebugColliders: (visible: boolean) => FrameTelemetry | null;
     };
   }
 }
@@ -146,6 +149,7 @@ async function bootstrapStudio(): Promise<void> {
       motion: null,
       debugSkeletonGroup,
       trajectoryLine,
+      collisionRig: createAvatarCollisionRig(id, loaded.vrm, props.physicsWorld, scene),
     };
   };
 
@@ -168,7 +172,10 @@ async function bootstrapStudio(): Promise<void> {
   const chkDebugSkeleton = document.getElementById("chk-debug-skeleton") as HTMLInputElement;
   const chkTrajectory = document.getElementById("chk-trajectory") as HTMLInputElement;
   const chkIkEnabled = document.getElementById("chk-ik-enabled") as HTMLInputElement;
+  const chkCollisionEnabled = document.getElementById("chk-collision-enabled") as HTMLInputElement;
+  const chkDebugColliders = document.getElementById("chk-debug-colliders") as HTMLInputElement;
   const chkGizmos = document.getElementById("chk-gizmos") as HTMLInputElement;
+  const collisionDiagBox = document.getElementById("collision-diagnostic-box") as HTMLElement | null;
 
   const gizmoTargetSelect = document.getElementById("gizmo-target-select") as HTMLSelectElement;
   const gizmoCoordsReadout = document.getElementById("gizmo-coords-readout") as HTMLElement;
@@ -236,6 +243,7 @@ async function bootstrapStudio(): Promise<void> {
   updateGizmoBinding();
 
   const renderHud = (tel: FrameTelemetry) => {
+    const col = tel.collision;
     const rows = [
       `Scénario   : ${tel.scenarioId} (${currentMode})`,
       `Frame / T  : ${String(tel.frameIndex).padStart(3, "0")} / ${tel.totalFrames} (${tel.timeSec.toFixed(2)}s)`,
@@ -249,12 +257,28 @@ async function bootstrapStudio(): Promise<void> {
       `Main D -> 📱: ${tel.rightHandToPhoneDistM.toFixed(3)}m (${tel.smartphoneAttachedToHand ? "SAISI" : "Bureau"})`,
       `Mains ->  💻 : G=${tel.leftHandToKeyboardDistM.toFixed(3)}m | D=${tel.rightHandToKeyboardDistM.toFixed(3)}m`,
       `Pieds Y (m): G=${tel.leftFootWorldPosA[1].toFixed(3)}m | D=${tel.rightFootWorldPosA[1].toFixed(3)}m`,
-      `Contacts IK: ${tel.activeInteractions.length ? tel.activeInteractions.join(", ") : "locomotion au sol"}`,
     );
+    if (col) {
+      rows.push(
+        `Collisions : ${col.collisionEnabled ? "ON" : "OFF (Brut)"} · PenMax=${(col.resolvedMaxPenetrationM * 1000).toFixed(1)}mm (Avant ${(col.rawMaxPenetrationM * 1000).toFixed(1)}mm)`,
+      );
+    }
+    rows.push(`Contacts IK: ${tel.activeInteractions.length ? tel.activeInteractions.join(", ") : "locomotion au sol"}`);
     hudMetrics.innerHTML = rows.map((r) => `<div>${r}</div>`).join("");
+
+    if (collisionDiagBox && col) {
+      const pairStr = col.contacts.length
+        ? col.contacts
+            .slice(0, 2)
+            .map((p) => `${p.bodySegment}↔${p.obstacleId} (${(p.penetrationDepthM * 1000).toFixed(1)}mm)`)
+            .join(", ")
+        : "0 pénétration active";
+      collisionDiagBox.textContent =
+        `Rapier3D [${col.collisionEnabled ? "ON" : "OFF (Brut)"}] | Avant: ${(col.rawMaxPenetrationM * 1000).toFixed(1)}mm -> Après: ${(col.resolvedMaxPenetrationM * 1000).toFixed(1)}mm | MeshVRM: ${(col.resolvedMeshMaxPenetrationM * 1000).toFixed(1)}mm | ${pairStr}`;
+    }
   };
 
-  const evaluateFrame = (frameIdx: number): FrameTelemetry | null => {
+  const evaluateFrame = (frameIdx: number, skipRender = false): FrameTelemetry | null => {
     if (!slotA.motion) return null;
     const maxF = Math.max(1, slotA.motion.metadata.n_frames);
     const f = Math.max(0, Math.min(maxF - 1, Math.floor(frameIdx)));
@@ -274,6 +298,7 @@ async function bootstrapStudio(): Promise<void> {
     } else {
       slotB.debugSkeletonGroup.visible = false;
       slotB.trajectoryLine.visible = false;
+      slotB.collisionRig.debugGroup.visible = false;
     }
 
     lastTelemetry = interactionController.applyFrameInteractions(
@@ -283,16 +308,20 @@ async function bootstrapStudio(): Promise<void> {
       f,
       props,
       chkIkEnabled.checked,
+      chkCollisionEnabled ? chkCollisionEnabled.checked : true,
+      chkDebugColliders ? chkDebugColliders.checked : false,
     );
-    renderHud(lastTelemetry);
-    renderer.render(scene, camera);
+    if (!skipRender) {
+      renderHud(lastTelemetry);
+      renderer.render(scene, camera);
+    }
     return lastTelemetry;
   };
 
   const setCameraPreset = (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => {
     if (preset === "desk") {
-      camera.position.set(0.85, 1.38, -0.10);
-      orbit.target.set(0.10, 0.88, -0.95);
+      camera.position.set(1.28, 1.56, 0.38);
+      orbit.target.set(0.18, 0.90, -0.82);
     } else if (preset === "chair") {
       camera.position.set(-1.15, 1.25, 0.35);
       orbit.target.set(0.0, 0.65, -0.55);
@@ -495,9 +524,11 @@ async function bootstrapStudio(): Promise<void> {
     try {
       const loaded = await loadVrmAvatar(blobUrl);
       scene.remove(slotA.vrm.scene);
+      slotA.collisionRig.dispose();
       slotA.vrm = loaded.vrm;
       slotA.restHipsY = loaded.restHipsY;
       slotA.restFootY = loaded.restFootY;
+      slotA.collisionRig = createAvatarCollisionRig("avatar_a", loaded.vrm, props.physicsWorld, scene);
       scene.add(slotA.vrm.scene);
       evaluateFrame(currentFrameInt);
       jobLogBox.textContent = `Avatar VRM local chargé (${file.name}, HipsY=${loaded.restHipsY.toFixed(3)}m).`;
@@ -541,8 +572,10 @@ async function bootstrapStudio(): Promise<void> {
     evaluateFrame(f);
   });
 
-  for (const chk of [chkDebugSkeleton, chkTrajectory, chkIkEnabled]) {
-    chk.addEventListener("change", () => evaluateFrame(currentFrameInt));
+  for (const chk of [chkDebugSkeleton, chkTrajectory, chkIkEnabled, chkCollisionEnabled, chkDebugColliders]) {
+    if (chk) {
+      chk.addEventListener("change", () => evaluateFrame(currentFrameInt));
+    }
   }
 
   btnGenerateCloud.addEventListener("click", async () => {
@@ -652,11 +685,11 @@ async function bootstrapStudio(): Promise<void> {
     currentScenarioId,
     currentMode,
     loadScenario,
-    seekToFrame: (frameIdx: number) => {
+    seekToFrame: (frameIdx: number, skipRender = false) => {
       isPlaying = false;
       btnPlayPause.textContent = "Play";
       currentFrameFloat = frameIdx;
-      return evaluateFrame(frameIdx);
+      return evaluateFrame(frameIdx, skipRender);
     },
     setPlaying: (playing: boolean) => {
       isPlaying = playing;
@@ -683,28 +716,41 @@ async function bootstrapStudio(): Promise<void> {
       }
     },
     setCameraPreset,
+    setCollisionEnabled: (enabled: boolean) => {
+      if (chkCollisionEnabled) {
+        chkCollisionEnabled.checked = enabled;
+      }
+      return evaluateFrame(currentFrameInt);
+    },
+    setDebugColliders: (visible: boolean) => {
+      if (chkDebugColliders) {
+        chkDebugColliders.checked = visible;
+      }
+      return evaluateFrame(currentFrameInt);
+    },
   };
 
   // Main Animation Loop
+  orbit.addEventListener("change", () => {
+    if (!isPlaying) {
+      renderer.render(scene, camera);
+    }
+  });
+
   let lastTime = performance.now();
   const animate = (now: number) => {
     requestAnimationFrame(animate);
     const dt = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
 
-    orbit.update();
-
     if (isPlaying && slotA.motion) {
+      orbit.update();
       const fps = slotA.motion.metadata.fps || 30;
       currentFrameFloat = (currentFrameFloat + dt * fps * playbackSpeed) % totalFrames;
       const nextInt = Math.floor(currentFrameFloat);
       if (nextInt !== currentFrameInt) {
         evaluateFrame(nextInt);
-      } else {
-        renderer.render(scene, camera);
       }
-    } else {
-      renderer.render(scene, camera);
     }
   };
   requestAnimationFrame(animate);

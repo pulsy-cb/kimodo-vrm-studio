@@ -14,6 +14,7 @@
 import { VRM, VRMHumanBoneName, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { AvatarCollisionRig } from "./collisionSystem";
 import type { InteractionEvent, VrmMotionData } from "./types";
 
 const SOMA77_TO_VRM_MAP: Record<string, VRMHumanBoneName> = {
@@ -79,6 +80,7 @@ export interface AvatarSlot {
   motion: VrmMotionData | null;
   debugSkeletonGroup: THREE.Group;
   trajectoryLine: THREE.Line;
+  collisionRig: AvatarCollisionRig;
 }
 
 export async function loadVrmAvatar(url: string, tintColorHex?: number): Promise<{ vrm: VRM; restHipsY: number; restFootY: number }> {

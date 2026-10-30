@@ -1,16 +1,25 @@
 /**
- * 3D Room Environment, Metric 0.5m Grid, Interactive Props, and Rapier3D Physics World.
+ * 3D Room Environment, Metric 0.5m Grid, Interactive Props, and Composite Rapier3D Physics World.
  *
  * Exact coordinates required by the specification:
- * - Desk (`Desk`): `(0.0, 0.0, -1.2)` with top surface at `y = 0.75m`
+ * - Desk (`Desk`): `(0.0, 0.0, -1.2)` with top surface at `y = 0.75m` (composite tabletop + 4 legs, open under-desk legroom)
  * - Laptop (`Laptop`): `(0.0, 0.76, -1.1)` with keyboard targets `(-0.12, 0.78, -1.05)` & `(0.12, 0.78, -1.05)`
- * - Smartphone (`Smartphone`): `(0.35, 0.76, -1.0)`
- * - Chair (`Chair`): `(0.0, 0.0, -0.65)` with seat surface at `y = 0.46m`
- * - Bed (`Bed`): `(2.0, 0.0, 0.0)` with mattress surface at `y = 0.50m`
+ * - Smartphone (`Smartphone`): `(0.35, 0.76, -1.0)` (Dynamic when free/released, Kinematic when attached to hand)
+ * - Chair (`Chair`): `(0.0, 0.0, -0.65)` with seat surface at `y = 0.46m`, backrest at `z = -0.44m`, and 4 legs
+ * - Bed (`Bed`): `(2.0, 0.0, 0.0)` with mattress surface at `y = 0.50m`, pillow at `(2.0, 0.545, -0.72)`, headboard at `z = -1.03m`
  */
 
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+
+export interface ObstacleColliderInfo {
+  id: string;
+  category: "floor" | "desk" | "laptop" | "chair" | "bed" | "smartphone";
+  supportTopY?: number;
+  collider: RAPIER.Collider;
+  body: RAPIER.RigidBody;
+  debugMesh?: THREE.LineSegments;
+}
 
 export interface StudioProps {
   rootGroup: THREE.Group;
@@ -22,29 +31,45 @@ export interface StudioProps {
   chairGroup: THREE.Group;
   bedGroup: THREE.Group;
   gizmoGroup: THREE.Group;
+  furnitureDebugGroup: THREE.Group;
   gizmoTargets: Record<string, THREE.Mesh>;
   physicsWorld: RAPIER.World;
   smartphoneBody: RAPIER.RigidBody;
+  smartphoneCollider: RAPIER.Collider;
+  obstacleColliders: ObstacleColliderInfo[];
+  obstacleByHandle: Map<number, ObstacleColliderInfo>;
+}
+
+// Collision group bitmasks (16-bit membership in upper 16 bits, 16-bit filter in lower 16 bits)
+export const CG_ENVIRONMENT = 0x0001;
+export const CG_DYNAMIC_PROP = 0x0002;
+export const CG_AVATAR_A = 0x0004;
+export const CG_AVATAR_B = 0x0008;
+
+export function packInteractionGroups(memberships: number, filter: number): number {
+  return ((memberships & 0xffff) << 16) | (filter & 0xffff);
 }
 
 function createTextBadgeSprite(text: string, colorHex = "#79c0ff"): THREE.Sprite {
   const canvas = document.createElement("canvas");
   canvas.width = 320;
   canvas.height = 64;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "rgba(13, 17, 23, 0.82)";
-  ctx.strokeStyle = colorHex;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(4, 4, 312, 56, 10);
-  ctx.fill();
-  ctx.stroke();
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "rgba(13, 17, 23, 0.82)";
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(4, 4, 312, 56, 10);
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.fillStyle = "#e6edf3";
-  ctx.font = "bold 20px monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, 160, 33);
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "bold 20px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 160, 33);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
@@ -54,6 +79,24 @@ function createTextBadgeSprite(text: string, colorHex = "#79c0ff"): THREE.Sprite
   return sprite;
 }
 
+function createBoxWireframe(
+  hx: number,
+  hy: number,
+  hz: number,
+  pos: [number, number, number],
+  colorHex = 0x38bdf8,
+  rotX = 0,
+): THREE.LineSegments {
+  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2));
+  const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 });
+  const seg = new THREE.LineSegments(geo, mat);
+  seg.position.set(pos[0], pos[1], pos[2]);
+  if (rotX !== 0) {
+    seg.rotation.x = rotX;
+  }
+  return seg;
+}
+
 export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<StudioProps> {
   await RAPIER.init();
   const physicsWorld = new RAPIER.World({ x: 0.0, y: -9.81, z: 0.0 });
@@ -61,6 +104,27 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   const rootGroup = new THREE.Group();
   rootGroup.name = "StudioRoomEnvironment";
   scene.add(rootGroup);
+
+  const furnitureDebugGroup = new THREE.Group();
+  furnitureDebugGroup.name = "FurnitureDebugColliders";
+  furnitureDebugGroup.visible = false;
+  rootGroup.add(furnitureDebugGroup);
+
+  const obstacleColliders: ObstacleColliderInfo[] = [];
+  const obstacleByHandle = new Map<number, ObstacleColliderInfo>();
+
+  const registerObstacle = (info: ObstacleColliderInfo) => {
+    obstacleColliders.push(info);
+    obstacleByHandle.set(info.collider.handle, info);
+    if (info.debugMesh) {
+      furnitureDebugGroup.add(info.debugMesh);
+    }
+  };
+
+  const envGroups = packInteractionGroups(
+    CG_ENVIRONMENT,
+    CG_DYNAMIC_PROP | CG_AVATAR_A | CG_AVATAR_B,
+  );
 
   // 1. Floor shadow receiver + 0.5m metric grid (8m x 8m -> 16 divisions = 0.5m per cell)
   const floorGeo = new THREE.PlaneGeometry(10, 10);
@@ -79,11 +143,25 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   gridHelper.position.y = 0.002;
   rootGroup.add(gridHelper);
 
-  // Ground physics collider
+  // Ground physics collider (top surface at y = 0.00m)
   const groundBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(5.0, 0.05, 5.0).setTranslation(0, -0.05, 0), groundBody);
+  const groundCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(5.0, 0.05, 5.0)
+      .setTranslation(0, -0.05, 0)
+      .setCollisionGroups(envGroups)
+      .setFriction(0.8),
+    groundBody,
+  );
+  registerObstacle({
+    id: "floor",
+    category: "floor",
+    supportTopY: 0.0,
+    collider: groundCol,
+    body: groundBody,
+  });
 
   // 2. Desk (`Desk`) at (0.0, 0.0, -1.2), top surface at y = 0.75m
+  // Composite colliders: tabletop at y=0.73m (half-height 0.02m -> [0.71m, 0.75m]) + 4 corner legs, leaving under-desk space open!
   const deskGroup = new THREE.Group();
   deskGroup.name = "Desk";
   deskGroup.position.set(0.0, 0.0, -1.2);
@@ -92,31 +170,59 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.65, metalness: 0.05 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.45, metalness: 0.65 });
 
-  // Tabletop: thickness 0.04m, top at y = 0.75m -> center at y = 0.73m
   const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.04, 0.68), woodMat);
   deskTop.position.set(0.0, 0.73, 0.0);
   deskTop.castShadow = true;
   deskTop.receiveShadow = true;
   deskGroup.add(deskTop);
 
-  for (const [lx, lz] of [
-    [-0.62, -0.28],
-    [0.62, -0.28],
-    [-0.62, 0.28],
-    [0.62, 0.28],
-  ]) {
+  const deskBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const deskTopCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.68, 0.02, 0.34)
+      .setTranslation(0.0, 0.73, -1.2)
+      .setCollisionGroups(envGroups)
+      .setFriction(0.7),
+    deskBody,
+  );
+  registerObstacle({
+    id: "desk_top",
+    category: "desk",
+    supportTopY: 0.75,
+    collider: deskTopCol,
+    body: deskBody,
+    debugMesh: createBoxWireframe(0.68, 0.02, 0.34, [0.0, 0.73, -1.2], 0x38bdf8),
+  });
+
+  const deskLegCoords: [string, number, number][] = [
+    ["desk_leg_bl", -0.62, -0.28],
+    ["desk_leg_br", 0.62, -0.28],
+    ["desk_leg_fl", -0.62, 0.28],
+    ["desk_leg_fr", 0.62, 0.28],
+  ];
+  for (const [legId, lx, lz] of deskLegCoords) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.71, 0.04), darkMetalMat);
     leg.position.set(lx, 0.355, lz);
     leg.castShadow = true;
     deskGroup.add(leg);
+
+    const legCol = physicsWorld.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.02, 0.355, 0.02)
+        .setTranslation(lx, 0.355, -1.2 + lz)
+        .setCollisionGroups(envGroups),
+      deskBody,
+    );
+    registerObstacle({
+      id: legId,
+      category: "desk",
+      collider: legCol,
+      body: deskBody,
+      debugMesh: createBoxWireframe(0.02, 0.355, 0.02, [lx, 0.355, -1.2 + lz], 0x38bdf8),
+    });
   }
 
   const deskLabel = createTextBadgeSprite("Desk (0, 0.75, -1.2)");
   deskLabel.position.set(0.0, 1.18, 0.0);
   deskGroup.add(deskLabel);
-
-  const deskBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0.0, 0.73, -1.2));
-  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(0.68, 0.02, 0.34), deskBody);
 
   // 3. Laptop (`Laptop`) at (0.0, 0.76, -1.1) with keyboard targets at (±0.12, 0.78, -1.05)
   const laptopGroup = new THREE.Group();
@@ -133,7 +239,6 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
     roughness: 0.2,
   });
 
-  // Base deck: extends from z=-1.24 to z=-0.96 so keyboard center sits at z=-1.05, y=0.775m
   const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.016, 0.26), aluMat);
   laptopBase.position.set(0.0, 0.008, 0.04);
   laptopBase.castShadow = true;
@@ -143,7 +248,6 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   keyboardDeck.position.set(0.0, 0.017, 0.05);
   laptopGroup.add(keyboardDeck);
 
-  // Laptop screen hinged at the back edge (z = -0.08 in laptop local space, facing +Z toward the chair at z=-0.65)
   const screenPanel = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.23, 0.012), aluMat);
   screenPanel.position.set(0.0, 0.12, -0.09);
   screenPanel.rotation.x = -0.18;
@@ -155,7 +259,39 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   screenDisplay.rotation.x = -0.18;
   laptopGroup.add(screenDisplay);
 
+  const laptopBaseCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.18, 0.01, 0.13)
+      .setTranslation(0.0, 0.766, -1.06)
+      .setCollisionGroups(envGroups),
+    deskBody,
+  );
+  registerObstacle({
+    id: "laptop_base",
+    category: "laptop",
+    supportTopY: 0.776,
+    collider: laptopBaseCol,
+    body: deskBody,
+    debugMesh: createBoxWireframe(0.18, 0.01, 0.13, [0.0, 0.766, -1.06], 0x818cf8),
+  });
+
+  const screenRot = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0));
+  const laptopScreenCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.18, 0.115, 0.008)
+      .setTranslation(0.0, 0.88, -1.19)
+      .setRotation({ x: screenRot.x, y: screenRot.y, z: screenRot.z, w: screenRot.w })
+      .setCollisionGroups(envGroups),
+    deskBody,
+  );
+  registerObstacle({
+    id: "laptop_screen",
+    category: "laptop",
+    collider: laptopScreenCol,
+    body: deskBody,
+    debugMesh: createBoxWireframe(0.18, 0.115, 0.008, [0.0, 0.88, -1.19], 0x818cf8, -0.18),
+  });
+
   // 4. Smartphone (`Smartphone`) at (0.35, 0.76, -1.0)
+  // Dynamic rigid body when free on desk (subject to gravity & table support), Kinematic when held by rightHand
   const smartphoneMesh = new THREE.Group();
   smartphoneMesh.name = "Smartphone";
   const smartphoneRestWorldPos = new THREE.Vector3(0.35, 0.76, -1.0);
@@ -181,54 +317,122 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   smartphoneMesh.add(phoneScreen);
 
   const smartphoneBody = physicsWorld.createRigidBody(
-    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
-      smartphoneRestWorldPos.x,
-      smartphoneRestWorldPos.y,
-      smartphoneRestWorldPos.z,
-    ),
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(smartphoneRestWorldPos.x, smartphoneRestWorldPos.y, smartphoneRestWorldPos.z)
+      .setRotation({
+        x: smartphoneRestWorldQuat.x,
+        y: smartphoneRestWorldQuat.y,
+        z: smartphoneRestWorldQuat.z,
+        w: smartphoneRestWorldQuat.w,
+      })
+      .setLinearDamping(4.0)
+      .setAngularDamping(6.0)
+      .setCanSleep(false),
   );
-  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(0.038, 0.006, 0.076), smartphoneBody);
+  const phoneGroups = packInteractionGroups(
+    CG_DYNAMIC_PROP,
+    CG_ENVIRONMENT | CG_AVATAR_A | CG_AVATAR_B,
+  );
+  const smartphoneCollider = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.038, 0.006, 0.076)
+      .setCollisionGroups(phoneGroups)
+      .setFriction(0.85)
+      .setRestitution(0.05)
+      .setDensity(400.0),
+    smartphoneBody,
+  );
+  const phoneDebugMesh = createBoxWireframe(0.038, 0.006, 0.076, [0.35, 0.76, -1.0], 0x4ade80);
+  registerObstacle({
+    id: "smartphone",
+    category: "smartphone",
+    collider: smartphoneCollider,
+    body: smartphoneBody,
+    debugMesh: phoneDebugMesh,
+  });
 
   // 5. Chair (`Chair`) at (0.0, 0.0, -0.65), seat surface at y = 0.46m, facing the desk (-Z)
+  // Composite colliders: seat cushion + backrest at z = -0.44m + 4 chair legs
   const chairGroup = new THREE.Group();
   chairGroup.name = "Chair";
   chairGroup.position.set(0.0, 0.0, -0.65);
   rootGroup.add(chairGroup);
 
   const cushionMat = new THREE.MeshStandardMaterial({ color: 0x253549, roughness: 0.7, metalness: 0.1 });
-  // Seat cushion: top surface at y = 0.46m -> thickness 0.05m -> center at y = 0.435m
   const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.46), cushionMat);
   seatMesh.position.set(0.0, 0.435, 0.0);
   seatMesh.castShadow = true;
   seatMesh.receiveShadow = true;
   chairGroup.add(seatMesh);
 
-  // Backrest at the +Z side of the chair so the avatar can walk in or sit facing -Z toward the desk
   const backrestMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.045), cushionMat);
   backrestMesh.position.set(0.0, 0.67, 0.21);
   backrestMesh.castShadow = true;
   chairGroup.add(backrestMesh);
 
-  for (const [cx, cz] of [
-    [-0.2, -0.19],
-    [0.2, -0.19],
-    [-0.2, 0.19],
-    [0.2, 0.19],
-  ]) {
+  const chairBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const chairSeatCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.24, 0.025, 0.23)
+      .setTranslation(0.0, 0.435, -0.65)
+      .setCollisionGroups(envGroups)
+      .setFriction(0.75),
+    chairBody,
+  );
+  registerObstacle({
+    id: "chair_seat",
+    category: "chair",
+    supportTopY: 0.46,
+    collider: chairSeatCol,
+    body: chairBody,
+    debugMesh: createBoxWireframe(0.24, 0.025, 0.23, [0.0, 0.435, -0.65], 0xf59e0b),
+  });
+
+  const chairBackrestCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.23, 0.21, 0.0225)
+      .setTranslation(0.0, 0.67, -0.44)
+      .setCollisionGroups(envGroups),
+    chairBody,
+  );
+  registerObstacle({
+    id: "chair_backrest",
+    category: "chair",
+    collider: chairBackrestCol,
+    body: chairBody,
+    debugMesh: createBoxWireframe(0.23, 0.21, 0.0225, [0.0, 0.67, -0.44], 0xf59e0b),
+  });
+
+  const chairLegCoords: [string, number, number][] = [
+    ["chair_leg_fl", -0.2, -0.19],
+    ["chair_leg_fr", 0.2, -0.19],
+    ["chair_leg_bl", -0.2, 0.19],
+    ["chair_leg_br", 0.2, 0.19],
+  ];
+  for (const [cLegId, cx, cz] of chairLegCoords) {
     const cLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.41, 10), darkMetalMat);
     cLeg.position.set(cx, 0.205, cz);
     cLeg.castShadow = true;
     chairGroup.add(cLeg);
+
+    const cLegCol = physicsWorld.createCollider(
+      RAPIER.ColliderDesc.capsule(0.185, 0.018)
+        .setTranslation(cx, 0.205, -0.65 + cz)
+        .setCollisionGroups(envGroups),
+      chairBody,
+    );
+    registerObstacle({
+      id: cLegId,
+      category: "chair",
+      collider: cLegCol,
+      body: chairBody,
+      debugMesh: createBoxWireframe(0.018, 0.205, 0.018, [cx, 0.205, -0.65 + cz], 0xf59e0b),
+    });
   }
 
   const chairLabel = createTextBadgeSprite("Chair (0, 0.46, -0.65)");
   chairLabel.position.set(0.0, 0.98, 0.0);
   chairGroup.add(chairLabel);
 
-  const chairBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0.0, 0.435, -0.65));
-  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(0.24, 0.025, 0.23), chairBody);
-
   // 6. Bed (`Bed`) at (2.0, 0.0, 0.0), mattress top surface at y = 0.50m
+  // Composite colliders: mattress + frame (top y = 0.50m), pillow (top y = 0.585m), headboard at z = -1.03m
   const bedGroup = new THREE.Group();
   bedGroup.name = "Bed";
   bedGroup.position.set(2.0, 0.0, 0.0);
@@ -245,7 +449,6 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   bedFrame.receiveShadow = true;
   bedGroup.add(bedFrame);
 
-  // Mattress: top surface at y = 0.50m -> height 0.24m -> center at y = 0.38m
   const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.24, 2.00), mattressMat);
   mattress.position.set(0.0, 0.38, 0.0);
   mattress.castShadow = true;
@@ -256,7 +459,6 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   blanket.position.set(0.0, 0.502, 0.30);
   bedGroup.add(blanket);
 
-  // Pillow at the -Z head of the bed (since posture="lying" with yaw=0 pitches torso back toward -Z)
   const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.36), pillowMat);
   pillow.position.set(0.0, 0.54, -0.72);
   pillow.castShadow = true;
@@ -271,8 +473,51 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
   bedLabel.position.set(0.0, 1.05, -0.8);
   bedGroup.add(bedLabel);
 
-  const bedBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(2.0, 0.38, 0.0));
-  physicsWorld.createCollider(RAPIER.ColliderDesc.cuboid(0.55, 0.12, 1.0), bedBody);
+  const bedBody = physicsWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const bedMattressCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.55, 0.25, 1.0)
+      .setTranslation(2.0, 0.25, 0.0)
+      .setCollisionGroups(envGroups)
+      .setFriction(0.8),
+    bedBody,
+  );
+  registerObstacle({
+    id: "bed_mattress",
+    category: "bed",
+    supportTopY: 0.50,
+    collider: bedMattressCol,
+    body: bedBody,
+    debugMesh: createBoxWireframe(0.55, 0.25, 1.0, [2.0, 0.25, 0.0], 0xf472b6),
+  });
+
+  const bedPillowCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.34, 0.042, 0.18)
+      .setTranslation(2.0, 0.542, -0.72)
+      .setCollisionGroups(envGroups),
+    bedBody,
+  );
+  registerObstacle({
+    id: "bed_pillow",
+    category: "bed",
+    supportTopY: 0.584,
+    collider: bedPillowCol,
+    body: bedBody,
+    debugMesh: createBoxWireframe(0.34, 0.042, 0.18, [2.0, 0.542, -0.72], 0xf472b6),
+  });
+
+  const bedHeadboardCol = physicsWorld.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.58, 0.44, 0.035)
+      .setTranslation(2.0, 0.44, -1.03)
+      .setCollisionGroups(envGroups),
+    bedBody,
+  );
+  registerObstacle({
+    id: "bed_headboard",
+    category: "bed",
+    collider: bedHeadboardCol,
+    body: bedBody,
+    debugMesh: createBoxWireframe(0.58, 0.44, 0.035, [2.0, 0.44, -1.03], 0xf472b6),
+  });
 
   // 7. Interactive 3D Target Spheres (`gizmoTargets`) for TransformControls
   const gizmoGroup = new THREE.Group();
@@ -312,8 +557,12 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
     chairGroup,
     bedGroup,
     gizmoGroup,
+    furnitureDebugGroup,
     gizmoTargets,
     physicsWorld,
     smartphoneBody,
+    smartphoneCollider,
+    obstacleColliders,
+    obstacleByHandle,
   };
 }

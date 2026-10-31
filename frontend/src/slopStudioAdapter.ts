@@ -1,21 +1,33 @@
 /**
- * Adapter & Anchor Extractor for `slop-newyork` Studio Sets and Case 32 (`rennrat-house-1-interior`).
+ * Adapter, Set Anchor Extractor, Surface Auto-Placer & Case 32 Full 3-Scene Solver for `slop-newyork`.
  *
  * Bridges the `kimodo-vrm-studio` interaction solver (`InteractionSession`) with `slop-newyork`:
- * 1. Works identically on Polyfork 31-bone Mixamo rigs (`front-desk-clerk-99f0c2.glb`, `student-in-a-hoodie-7c8223.glb`,
- *    `teen-player-37865e.glb`) AND VRM 0.0 / 1.0 avatars (`Seed-san.vrm`, `Twist.vrm`).
- * 2. Provides native profiles matching `slop-newyork`'s procedural props (`makeProp("smartphone")`, `makeProp("controller")`,
- *    `makeProp("keyboard")`) in `studio/runtime/interactions.mjs`.
+ * 1. Works identically on Polyfork 31-bone Mixamo rigs (`front-desk-clerk-99f0c2.glb` Sarah, `student-in-a-hoodie-7c8223.glb` Léo,
+ *    `teen-player-37865e.glb` Emma, `skate-shop-owner-137ca9.glb`) AND VRM 0.0 / 1.0 avatars (`Seed-san.vrm`, `Twist.vrm`).
+ * 2. Provides native profiles and procedural builders matching `slop-newyork`'s props (`smartphone`, `controller`,
+ *    `keyboard`, `mouse`, `headset`, `monitor`) in `studio/runtime/interactions.mjs`.
  * 3. Extracts structured 3D attachment points (`surface`, `sit`, `sleep`, `doorway`, `sidewalk`) from any populated
- *    `slop-newyork` set (`rennrat-house-1`, `rennrat-house-2`, `herytstory-house-1`, `herytstory-house-2`,
- *    `shared-school`, `shared-clinic`, `shared-police`, `shared-reception`) so characters and everyday objects can be placed
- *    automatically on tables, desks, counters, chairs, beds, and sidewalks (`trottoirs`).
+ *    `slop-newyork` set and automatically places characters + everyday objects on any table, desk, counter, or chair
+ *    via `placeAndSolveOnStudioSurface(...)`.
+ * 4. Solves all 3 scenes of Project 32 (`Case 32`):
+ *    - Scene 1 (`solveCase32PhoneFrame`): Sarah standing in `Salon familial lavande` with `smartphone` (`call_ear` / `text_view`).
+ *    - Scene 2 (`solveCase32LeoDeskFrame`): Léo seated at `office-desk-021eb3` in `Chambre et bureau de jeu` with `keyboard`, `mouse`, and articulated `headset` microphone boom.
+ *    - Scene 3 (`solveCase32EmmaGamingFrame`): Emma seated cross-legged on `wool-rug-ab2bd1` in `Suite aux boiseries claires` playing two-handed on `controller` with `headset`.
  */
 
+import { VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import {
+  applyAnatomicalFingerCurl,
+  solveArmIkWithPalmOrientation,
+  worldToLocalQuaternion,
+} from "./handGripSystem";
+import {
+  BUILTIN_OBJECT_PROFILES,
+  getInteractableObjectProfile,
   GRIP_FAMILY_TEMPLATES,
   type InteractableObjectProfile,
+  type InteractionActionId,
   upsertInteractableObjectProfile,
 } from "./interactableObjectProfile";
 import {
@@ -26,6 +38,11 @@ import {
   STANDARD_TIMING_WINDOW,
 } from "./interactionApi";
 import type { FsmTimingWindow } from "./interactionStateMachine";
+import { getAvatarFrameWorld } from "./specializedSolvers";
+
+// ============================================================================
+// 1. SLOP-NEWYORK PROCEDURAL PROFILES & PROP BUILDERS
+// ============================================================================
 
 /**
  * Exact profile for `slop-newyork`'s `makeProp("smartphone")` (`studio/runtime/interactions.mjs` lines 157-162),
@@ -102,9 +119,9 @@ export const SLOP_SMARTPHONE_PROFILE: InteractableObjectProfile = {
       label: "Oreille droite (Appel téléphonique — Case 32 Scene 1)",
       referenceFrame: "head",
       offsetM: [-0.155, 0.012, 0.025],
-      objectFunctionalAxisLocal: [0, 0, 1], // Screen (+Z) faces inward toward right ear (+X in avatar basis)
+      objectFunctionalAxisLocal: [0, 0, 1],
       targetFunctionalDirRef: [1, 0, 0],
-      objectUpAxisLocal: [0, 1, 0], // Top earpiece (+Y) points upward/forward along temple
+      objectUpAxisLocal: [0, 1, 0],
       targetUpDirRef: [0, 0.88, 0.47],
     },
     {
@@ -112,7 +129,7 @@ export const SLOP_SMARTPHONE_PROFILE: InteractableObjectProfile = {
       label: "Lecture écran devant le buste (Réaction choc frame 106)",
       referenceFrame: "chest",
       offsetM: [-0.08, 0.14, 0.32],
-      objectFunctionalAxisLocal: [0, 0, 1], // Screen (+Z) faces back/up toward avatar's eyes
+      objectFunctionalAxisLocal: [0, 0, 1],
       targetFunctionalDirRef: [0, 0.42, -0.91],
       objectUpAxisLocal: [0, 1, 0],
       targetUpDirRef: [0, 0.91, 0.42],
@@ -147,56 +164,393 @@ export const SLOP_SMARTPHONE_PROFILE: InteractableObjectProfile = {
   ],
 };
 
-// Register so callers can pass `profile: "slop_smartphone"` by name
-upsertInteractableObjectProfile(SLOP_SMARTPHONE_PROFILE, false);
+/**
+ * Exact profile for `slop-newyork`'s `makeProp("controller")` (`studio/runtime/interactions.mjs` lines 163-170):
+ * central body `[0.18, 0.052, 0.095]`, left/right horns at `[±0.065, -0.026, 0.025]`, thumbsticks at `[±0.038, 0.033, 0.015]`.
+ */
+export const SLOP_CONTROLLER_PROFILE: InteractableObjectProfile = {
+  ...structuredClone(BUILTIN_OBJECT_PROFILES.gamepad),
+  objectId: "slop_controller",
+  label: "Manette Studio 32 (180×52×95 mm — Case 32 Scene 3 Emma)",
+  dimensionsM: [0.180, 0.052, 0.095],
+  graspAnchors: [
+    {
+      ...structuredClone(BUILTIN_OBJECT_PROFILES.gamepad.graspAnchors[0]),
+      id: "slop_controller_left_horn",
+      localPosition: [-0.082, 0.010, 0.016],
+      thumbTargetLocal: [-0.038, 0.033, 0.015],
+    },
+    {
+      ...structuredClone(BUILTIN_OBJECT_PROFILES.gamepad.graspAnchors[1]),
+      id: "slop_controller_right_horn",
+      localPosition: [0.082, 0.010, 0.016],
+      thumbTargetLocal: [0.038, 0.033, 0.015],
+    },
+  ],
+};
 
 /**
- * Build the procedural `smartphone` prop exactly as `makeProp("smartphone")` in `slop-newyork/studio/runtime/interactions.mjs`.
+ * Exact profile for `slop-newyork`'s `makeProp("keyboard")` (`studio/runtime/interactions.mjs` lines 199-208):
+ * `[0.38, 0.018, 0.14]`, keys on `+Y` (`y = 0.012`).
  */
+export const SLOP_KEYBOARD_PROFILE: InteractableObjectProfile = {
+  ...structuredClone(BUILTIN_OBJECT_PROFILES.laptop_keyboard),
+  objectId: "slop_keyboard",
+  label: "Clavier Studio 32 (380×18×140 mm — Case 32 Scene 2 Léo)",
+  dimensionsM: [0.380, 0.018, 0.140],
+};
+
+/**
+ * Exact profile for `slop-newyork`'s `makeProp("mouse")` (`studio/runtime/interactions.mjs` lines 195-198):
+ * hemisphere/ball `r = 0.035` + scroll wheel at `[0, 0.035, 0.01]`.
+ */
+export const SLOP_MOUSE_PROFILE: InteractableObjectProfile = {
+  schemaVersion: "2.0.0",
+  objectId: "slop_mouse",
+  label: "Souris PC Studio 32 (70×38×70 mm — Case 32 Scene 2 Léo)",
+  geometricFamily: "box_slab",
+  dimensionsM: [0.068, 0.038, 0.095],
+  massKg: 0.095,
+  isThinMesh: false,
+  defaultRestWorldPos: [3.85, 0.785, 2.72],
+  defaultRestWorldEulerRad: [0, Math.PI, 0],
+  supportedActions: ["carry_body"],
+  defaultAction: "carry_body",
+  graspAnchors: [
+    {
+      id: "slop_mouse_right_palm",
+      label: "Main droite posée sur la souris",
+      action: "carry_body",
+      handSide: "right",
+      role: "primary",
+      gripFamily: "keystroke",
+      localPosition: [0.0, 0.018, -0.008],
+      localDistalAxis: [0.0, 0.0, 1.0],
+      localPalmNormal: [0.0, -1.0, 0.0],
+      approachDirectionLocal: [0.0, -1.0, 0.0],
+      preContactOffsetM: 0.035,
+      apertureSpanM: 0.068,
+      baseFingerCurl: GRIP_FAMILY_TEMPLATES.keystroke,
+      qualityScore: 0.95,
+    },
+  ],
+  usageAnchors: [
+    {
+      action: "carry_body",
+      label: "Glisse sur le tapis de bureau",
+      referenceFrame: "chest",
+      offsetM: [-0.20, -0.18, 0.38],
+      objectFunctionalAxisLocal: [0, 1, 0],
+      targetFunctionalDirRef: [0, 1, 0],
+      objectUpAxisLocal: [0, 0, 1],
+      targetUpDirRef: [0, 0, 1],
+    },
+  ],
+  contactRegions: [],
+};
+
+upsertInteractableObjectProfile(SLOP_SMARTPHONE_PROFILE, false);
+upsertInteractableObjectProfile(SLOP_CONTROLLER_PROFILE, false);
+upsertInteractableObjectProfile(SLOP_KEYBOARD_PROFILE, false);
+upsertInteractableObjectProfile(SLOP_MOUSE_PROFILE, false);
+
+function addBoxMesh(
+  parent: THREE.Object3D,
+  size: [number, number, number],
+  pos: [number, number, number],
+  color: number,
+  emissive = 0,
+): THREE.Mesh {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(...size),
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.65,
+      emissive,
+      emissiveIntensity: emissive ? 0.7 : 0,
+    }),
+  );
+  m.position.fromArray(pos);
+  parent.add(m);
+  return m;
+}
+
+function addBallMesh(
+  parent: THREE.Object3D,
+  radius: number,
+  pos: [number, number, number],
+  color: number,
+): THREE.Mesh {
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 12, 8),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.65 }),
+  );
+  m.position.fromArray(pos);
+  parent.add(m);
+  return m;
+}
+
+/** Build the procedural `smartphone` prop exactly as `makeProp("smartphone")` in `slop-newyork/studio/runtime/interactions.mjs`. */
 export function createSlopSmartphoneProp(): THREE.Group {
   const g = new THREE.Group();
   g.name = "smartphone";
-  const addBox = (size: [number, number, number], pos: [number, number, number], color: number) => {
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(...size),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.65 }),
-    );
-    m.position.fromArray(pos);
-    g.add(m);
-  };
-  addBox([0.074, 0.15, 0.012], [0, 0, 0], 0xbac4ce);
-  addBox([0.065, 0.132, 0.003], [0, 0, 0.008], 0x111c27);
-  addBox([0.025, 0.004, 0.003], [0, 0.061, 0.011], 0x516477);
-  const cam = new THREE.Mesh(
-    new THREE.SphereGeometry(0.006, 12, 8),
-    new THREE.MeshStandardMaterial({ color: 0x20252a }),
-  );
-  cam.position.set(0.023, 0.056, -0.009);
-  g.add(cam);
+  addBoxMesh(g, [0.074, 0.15, 0.012], [0, 0, 0], 0xbac4ce);
+  addBoxMesh(g, [0.065, 0.132, 0.003], [0, 0, 0.008], 0x111c27);
+  addBoxMesh(g, [0.025, 0.004, 0.003], [0, 0.061, 0.011], 0x516477);
+  addBallMesh(g, 0.006, [0.023, 0.056, -0.009], 0x20252a);
   return g;
 }
 
+/** Build the procedural `controller` prop exactly as `makeProp("controller")` in `slop-newyork/studio/runtime/interactions.mjs`. */
+export function createSlopControllerProp(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "controller";
+  addBoxMesh(g, [0.18, 0.052, 0.095], [0, 0, 0], 0xe9e8e4);
+  for (const s of [-1, 1]) {
+    addBoxMesh(g, [0.052, 0.08, 0.055], [s * 0.065, -0.026, 0.025], 0xe9e8e4);
+    addBallMesh(g, 0.014, [s * 0.038, 0.033, 0.015], 0x20252b);
+  }
+  for (const x of [-0.072, 0.072]) addBallMesh(g, 0.009, [x, 0.03, -0.019], 0x566880);
+  return g;
+}
+
+/** Build the procedural `headset` prop with articulated `boom` child group exactly as `makeProp("headset")` in `slop-newyork`. */
+export function createSlopHeadsetProp(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "headset";
+  const arc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.105, 0.012, 8, 24, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0x20232b, roughness: 0.65 }),
+  );
+  arc.position.y = 0.09;
+  g.add(arc);
+  for (const s of [-1, 1]) {
+    addBoxMesh(g, [0.035, 0.072, 0.06], [s * 0.106, 0.05, 0], 0x15191f);
+  }
+  const boom = new THREE.Group();
+  boom.name = "boom";
+  boom.position.set(-0.106, 0.03, 0);
+  g.add(boom);
+  addBoxMesh(boom, [0.009, 0.13, 0.009], [0, -0.06, 0.055], 0x272b32);
+  addBoxMesh(boom, [0.075, 0.009, 0.009], [0.037, -0.12, 0.15], 0x272b32);
+  const micTip = addBallMesh(boom, 0.018, [0.076, -0.12, 0.15], 0x15181d);
+  micTip.name = "mic_tip";
+  return g;
+}
+
+/** Build the procedural `keyboard` prop exactly as `makeProp("keyboard")` in `slop-newyork`. */
+export function createSlopKeyboardProp(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "keyboard";
+  addBoxMesh(g, [0.38, 0.018, 0.14], [0, 0, 0], 0x222b34);
+  for (let x = 0; x < 12; x++) {
+    for (let z = 0; z < 4; z++) {
+      addBoxMesh(g, [0.022, 0.006, 0.022], [(x - 5.5) * 0.028, 0.012, (z - 1.5) * 0.03], 0x60849a);
+    }
+  }
+  return g;
+}
+
+/** Build the procedural `mouse` prop exactly as `makeProp("mouse")` in `slop-newyork`. */
+export function createSlopMouseProp(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "mouse";
+  addBallMesh(g, 0.035, [0, 0, 0], 0x272d35);
+  addBoxMesh(g, [0.005, 0.004, 0.015], [0, 0.035, 0.01], 0x36aab8);
+  return g;
+}
+
+/** Build the procedural `monitor` prop exactly as `makeProp("monitor")` in `slop-newyork`. */
+export function createSlopMonitorProp(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "monitor";
+  addBoxMesh(g, [0.63, 0.37, 0.035], [0, 0.23, 0], 0x171e29);
+  addBoxMesh(g, [0.58, 0.32, 0.005], [0, 0.23, 0.021], 0x16405a, 0x16405a);
+  addBoxMesh(g, [0.035, 0.12, 0.03], [0, 0.02, 0], 0x252d36);
+  addBoxMesh(g, [0.22, 0.02, 0.15], [0, -0.045, 0], 0x252d36);
+  return g;
+}
+
+// ============================================================================
+// 2. LOWER-BODY & POSTURE SOLVER FOR POLYFORK & VRM ("standing" | "seated" | "crossleg")
+// ============================================================================
+
+export type StudioPostureKind = "standing" | "seated" | "crossleg";
+
+function solveTwoBoneNormalizedLeg(
+  session: InteractionSession,
+  side: "left" | "right",
+  footTargetWorld: THREE.Vector3,
+  kneePoleWorld: THREE.Vector3,
+  avatarForwardWorld: THREE.Vector3,
+): number {
+  const pfx = side === "left" ? "left" : "right";
+  const uLeg = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperLeg` as VRMHumanBoneName);
+  const lLeg = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerLeg` as VRMHumanBoneName);
+  const foot = session.host.humanoid.getNormalizedBoneNode(`${pfx}Foot` as VRMHumanBoneName);
+  if (!uLeg || !lLeg || !foot) return 0;
+
+  session.host.scene.updateMatrixWorld(true);
+  const pHip = uLeg.getWorldPosition(new THREE.Vector3());
+  const pKnee = lLeg.getWorldPosition(new THREE.Vector3());
+  const pAnkle = foot.getWorldPosition(new THREE.Vector3());
+
+  const l1 = pHip.distanceTo(pKnee);
+  const l2 = pKnee.distanceTo(pAnkle);
+  const hipToGoal = footTargetWorld.clone().sub(pHip);
+  const rawDist = hipToGoal.length();
+  const dist = THREE.MathUtils.clamp(rawDist, Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.996);
+  const dir = hipToGoal.lengthSq() > 1e-8 ? hipToGoal.clone().normalize() : new THREE.Vector3(0, -1, 0);
+
+  const vPole = kneePoleWorld.clone().sub(pHip);
+  const bend = vPole.addScaledVector(dir, -vPole.dot(dir));
+  if (bend.lengthSq() < 1e-8) bend.copy(avatarForwardWorld);
+  bend.normalize();
+
+  const along = (l1 * l1 + dist * dist - l2 * l2) / (2 * dist);
+  const height = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const desiredKneeWorld = pHip.clone().addScaledVector(dir, along).addScaledVector(bend, height);
+  const desiredAnkleWorld = pHip.clone().addScaledVector(dir, dist);
+
+  // Aim UpperLeg -> desiredKneeWorld
+  const curUpperDir = pKnee.clone().sub(pHip).normalize();
+  const desUpperDir = desiredKneeWorld.clone().sub(pHip).normalize();
+  const qUpperWorld = uLeg.getWorldQuaternion(new THREE.Quaternion());
+  const qUpperNew = new THREE.Quaternion().setFromUnitVectors(curUpperDir, desUpperDir).multiply(qUpperWorld).normalize();
+  worldToLocalQuaternion(uLeg, qUpperNew, uLeg.quaternion);
+  uLeg.updateMatrixWorld(true);
+
+  // Aim LowerLeg -> desiredAnkleWorld
+  const pKneeNow = lLeg.getWorldPosition(new THREE.Vector3());
+  const pAnkleNow = foot.getWorldPosition(new THREE.Vector3());
+  const curLowerDir = pAnkleNow.clone().sub(pKneeNow).normalize();
+  const desLowerDir = desiredAnkleWorld.clone().sub(pKneeNow).normalize();
+  const qLowerWorld = lLeg.getWorldQuaternion(new THREE.Quaternion());
+  const qLowerNew = new THREE.Quaternion().setFromUnitVectors(curLowerDir, desLowerDir).multiply(qLowerWorld).normalize();
+  worldToLocalQuaternion(lLeg, qLowerNew, lLeg.quaternion);
+  lLeg.updateMatrixWorld(true);
+
+  // Keep foot level with avatar heading
+  const avatarRight = new THREE.Vector3().crossVectors(avatarForwardWorld, new THREE.Vector3(0, 1, 0)).normalize();
+  const mFoot = new THREE.Matrix4().makeBasis(avatarRight.negate(), new THREE.Vector3(0, 1, 0), avatarForwardWorld);
+  const qFootWorld = new THREE.Quaternion().setFromRotationMatrix(mFoot);
+  worldToLocalQuaternion(foot, qFootWorld, foot.quaternion);
+  foot.updateMatrixWorld(true);
+
+  return foot.getWorldPosition(new THREE.Vector3()).distanceTo(footTargetWorld);
+}
+
 /**
- * Furniture asset IDs in `slop-newyork` (`js/studio-assets.js` & `js/studio-dressing.js`) that provide horizontal
- * support surfaces for placing everyday objects (`smartphone`, `mug`, `controller`, `keyboard`, `mouse`, `book`, etc.).
+ * Apply `"standing"`, `"seated"` (chair/desk), or `"crossleg"` (floor/rug) posture to EITHER a Polyfork rig OR a VRM avatar.
  */
+export function applyStudioPosture(
+  session: InteractionSession,
+  posture: StudioPostureKind,
+  options: {
+    seatSurfaceYM?: number;
+    headEulerRad?: [number, number, number];
+    torsoEulerRad?: [number, number, number];
+  } = {},
+): void {
+  const hips = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const head = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+  if (!hips) return;
+
+  session.host.scene.updateMatrixWorld(true);
+  const rootWorldPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const groundY = rootWorldPos.y;
+  const frame = getAvatarFrameWorld(session.vrm);
+  const hipsWorldNow = hips.getWorldPosition(new THREE.Vector3());
+
+  if (posture === "Seated" as never || posture === "seated") {
+    const seatY = options.seatSurfaceYM ?? groundY + 0.46;
+    const desiredHipsWorldY = seatY + session.profile.data.bodySurfaceOffsets.gluteInferiorOffsetM;
+    const deltaY = desiredHipsWorldY - hipsWorldNow.y;
+    hips.position.y += deltaY;
+    session.host.scene.updateMatrixWorld(true);
+
+    const soleY = groundY + Math.max(0.06, session.profile.data.bodySurfaceOffsets.soleThicknessM);
+    for (const [side, sign] of [
+      ["left", -1],
+      ["right", 1],
+    ] as const) {
+      // `frame.right` points to the avatar's anatomical right (+1 for right, -1 for left)
+      const footTarget = rootWorldPos
+        .clone()
+        .addScaledVector(frame.right, sign * 0.15)
+        .addScaledVector(frame.forward, 0.40);
+      footTarget.y = soleY;
+      const kneePole = rootWorldPos
+        .clone()
+        .addScaledVector(frame.right, sign * 0.16)
+        .addScaledVector(frame.forward, 0.55);
+      kneePole.y = seatY + 0.12;
+      solveTwoBoneNormalizedLeg(session, side, footTarget, kneePole, frame.forward);
+    }
+  } else if (posture === "crossleg") {
+    const desiredHipsWorldY = groundY + 0.17;
+    const deltaY = desiredHipsWorldY - hipsWorldNow.y;
+    hips.position.y += deltaY;
+    session.host.scene.updateMatrixWorld(true);
+
+    const leftFootTarget = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, 0.14)
+      .addScaledVector(frame.forward, 0.36);
+    leftFootTarget.y = groundY + 0.09;
+    const leftKneePole = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, -0.58)
+      .addScaledVector(frame.forward, 0.42);
+    leftKneePole.y = groundY + 0.22;
+
+    const rightFootTarget = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, -0.14)
+      .addScaledVector(frame.forward, 0.44);
+    rightFootTarget.y = groundY + 0.09;
+    const rightKneePole = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, 0.58)
+      .addScaledVector(frame.forward, 0.42);
+    rightKneePole.y = groundY + 0.22;
+
+    solveTwoBoneNormalizedLeg(session, "left", leftFootTarget, leftKneePole, frame.forward);
+    solveTwoBoneNormalizedLeg(session, "right", rightFootTarget, rightKneePole, frame.forward);
+  }
+
+  if (options.torsoEulerRad && spine) {
+    spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...options.torsoEulerRad)));
+  }
+  if (options.headEulerRad && head) {
+    head.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...options.headEulerRad)));
+  }
+
+  session.host.update(0);
+}
+
+// ============================================================================
+// 3. STUDIO SET 3D ANCHOR EXTRACTOR & AUTOMATIC SURFACE PLACEMENT
+// ============================================================================
+
 export const STUDIO_SURFACE_ASSETS: Record<
   string,
   { kind: "desk" | "coffee_table" | "dining_table" | "bedside" | "counter" | "media_unit"; standOffsetZ: number }
 > = {
-  "office-desk-021eb3": { kind: "desk", standOffsetZ: 0.72 },
-  "teacher-s-desk-381eeb": { kind: "desk", standOffsetZ: 0.72 },
-  "pupil-table-1eebd1": { kind: "desk", standOffsetZ: 0.62 },
-  "reception-desk-3d6913": { kind: "desk", standOffsetZ: 0.78 },
-  "coffee-table-acc698": { kind: "coffee_table", standOffsetZ: 0.58 },
-  "dining-table-7af83a": { kind: "dining_table", standOffsetZ: 0.75 },
-  "folding-dining-table-7b68ce": { kind: "dining_table", standOffsetZ: 0.75 },
-  "bedside-table-740c6b": { kind: "bedside", standOffsetZ: 0.55 },
-  "kitchen-island-47f4c8": { kind: "counter", standOffsetZ: 0.68 },
-  "base-cabinet-run-71d050": { kind: "counter", standOffsetZ: 0.65 },
-  "servery-counter-3afbb9": { kind: "counter", standOffsetZ: 0.72 },
-  "low-media-unit-645e61": { kind: "media_unit", standOffsetZ: 0.60 },
-  "sideboard-dd343b": { kind: "counter", standOffsetZ: 0.62 },
+  "office-desk-021eb3": { kind: "desk", standOffsetZ: 0.68 },
+  "teacher-s-desk-381eeb": { kind: "desk", standOffsetZ: 0.68 },
+  "pupil-table-1eebd1": { kind: "desk", standOffsetZ: 0.58 },
+  "reception-desk-3d6913": { kind: "desk", standOffsetZ: 0.72 },
+  "coffee-table-acc698": { kind: "coffee_table", standOffsetZ: 0.74 },
+  "dining-table-7af83a": { kind: "dining_table", standOffsetZ: 0.68 },
+  "folding-dining-table-7b68ce": { kind: "dining_table", standOffsetZ: 0.68 },
+  "bedside-table-740c6b": { kind: "bedside", standOffsetZ: 0.52 },
+  "kitchen-island-47f4c8": { kind: "counter", standOffsetZ: 0.64 },
+  "base-cabinet-run-71d050": { kind: "counter", standOffsetZ: 0.62 },
+  "servery-counter-3afbb9": { kind: "counter", standOffsetZ: 0.68 },
+  "low-media-unit-645e61": { kind: "media_unit", standOffsetZ: 0.56 },
+  "sideboard-dd343b": { kind: "counter", standOffsetZ: 0.58 },
 };
 
 export interface StudioSurfaceAnchor {
@@ -216,16 +570,13 @@ export interface StudioSurfaceAnchor {
 
 export interface StudioSetAnchorCatalog {
   setId: string;
-  /** Existing sit/sleep posture anchors from `set.anchors` */
   postureAnchors: Array<{
     id: string;
     action: "sit" | "sleep";
     position: [number, number, number];
     heading: number;
   }>;
-  /** Automatically extracted horizontal tabletop/counter anchors for placing objects and characters */
   surfaceAnchors: StudioSurfaceAnchor[];
-  /** Exterior navigation anchors (front entrance, private lane, North/South sidewalks `trottoirs`) */
   navigationAnchors: Array<{
     id: string;
     kind: "entrance" | "walkway" | "sidewalk" | "lane";
@@ -273,12 +624,10 @@ export function extractStudioSetAnchors(set: {
     const spanX = box.max.x - box.min.x;
     const spanZ = box.max.z - box.min.z;
 
-    // Find containing room in set-local coordinates
     const lx = child.position.x;
     const lz = child.position.z;
     const room = set.rooms?.find((r) => lx >= r.x0 && lx <= r.x1 && lz >= r.z0 && lz <= r.z1);
 
-    // Character stands on the front side of the furniture (transformed by furniture + set rotation)
     const worldRot = set.rotation + child.rotation.y;
     const forwardX = Math.sin(worldRot);
     const forwardZ = Math.cos(worldRot);
@@ -341,10 +690,136 @@ export function extractStudioSetAnchors(set: {
   };
 }
 
+export interface PlaceAndSolveOnSurfaceRequest {
+  sessionOrAvatar: InteractionSession | AvatarInput;
+  surfaceAnchor: StudioSurfaceAnchor;
+  /** Optional list of posture anchors (`set.anchors`) to auto-detect a chair in front of a desk/table */
+  postureAnchors?: StudioSetAnchorCatalog["postureAnchors"];
+  objectMesh: THREE.Object3D;
+  profile: InteractableObjectProfile | string;
+  action: InteractionActionId;
+  frame: number;
+  timing?: FsmTimingWindow;
+  hand?: HandSide;
+  /** If true (default for `desk` and `dining_table` or low `coffee_table`), sit when a chair is present or surface is low */
+  autoPosture?: boolean;
+}
+
+export interface PlaceAndSolveOnSurfaceResult {
+  session: InteractionSession;
+  appliedPosture: StudioPostureKind;
+  actorWorldPosition: THREE.Vector3;
+  actorHeadingRad: number;
+  objectRestWorldPosition: THREE.Vector3;
+  objectRestWorldQuaternion: THREE.Quaternion;
+  interaction: InteractionResult;
+}
+
 /**
- * Timing window where the object is ALREADY held in the hand at frame 0 (matching `resolve32.mjs` line 271:
- * "Entry-state props are held from frame zero. No invented pickup preceding the story").
+ * Automatically place an avatar (Polyfork or VRM) and an interactable object at any `StudioSurfaceAnchor`
+ * (`desk`, `coffee_table`, `dining_table`, `bedside`, `counter`, `media_unit`) and solve the requested interaction!
  */
+export function placeAndSolveOnStudioSurface(req: PlaceAndSolveOnSurfaceRequest): PlaceAndSolveOnSurfaceResult {
+  const session =
+    req.sessionOrAvatar instanceof InteractionSession
+      ? req.sessionOrAvatar
+      : new InteractionSession(req.sessionOrAvatar);
+
+  const prof =
+    typeof req.profile === "string"
+      ? getInteractableObjectProfile(req.profile) ?? BUILTIN_OBJECT_PROFILES[req.profile]
+      : req.profile;
+  if (!prof) {
+    throw new Error(`placeAndSolveOnStudioSurface: unknown profile '${String(req.profile)}'`);
+  }
+
+  const surf = req.surfaceAnchor;
+  const surfPos = new THREE.Vector3(...surf.surfacePosition);
+
+  // Check if there is a `sit` chair anchor in front of this surface
+  const nearbySeat = (req.postureAnchors ?? []).find((a) => {
+    if (a.action !== "sit") return false;
+    const dx = a.position[0] - surfPos.x;
+    const dz = a.position[2] - surfPos.z;
+    return Math.hypot(dx, dz) <= 1.15;
+  });
+
+  const actorPos = new THREE.Vector3(...surf.actorPosition);
+  let actorHeading = surf.actorHeading;
+  let posture: StudioPostureKind = "standing";
+  let seatSurfaceY = actorPos.y + 0.46;
+
+  if (req.autoPosture !== false) {
+    if (nearbySeat) {
+      actorPos.set(nearbySeat.position[0], surf.actorPosition[1], nearbySeat.position[2]);
+      // Face from the seat toward the surface center
+      actorHeading = Math.atan2(surfPos.x - actorPos.x, surfPos.z - actorPos.z);
+      posture = "seated";
+      seatSurfaceY = nearbySeat.position[1];
+    } else if (surf.kind === "coffee_table" || surf.kind === "media_unit" || surfPos.y - actorPos.y < 0.62) {
+      // Low coffee tables (~0.42m above floor) are naturally reached while seated!
+      posture = "seated";
+      seatSurfaceY = actorPos.y + 0.44;
+    }
+  }
+
+  // Position and orient the avatar root in world space
+  session.host.scene.position.copy(actorPos);
+  session.host.scene.rotation.set(0, actorHeading, 0);
+  session.resetPose();
+  applyStudioPosture(session, posture, { seatSurfaceYM: seatSurfaceY });
+
+  // Place the object on the tabletop at a comfortable reach distance (~0.36m in front of the avatar along the surface)
+  const forward = new THREE.Vector3(Math.sin(actorHeading), 0, Math.cos(actorHeading));
+  const right = new THREE.Vector3(forward.z, 0, -forward.x);
+  const handSign = req.hand === "left" ? -1 : 1;
+
+  // Pull object toward the avatar's edge of the table so even deep dining tables keep the object within arm reach
+  const avatarToSurfaceCenter = surfPos.clone().sub(actorPos);
+  avatarToSurfaceCenter.y = 0;
+  const distToCenter = avatarToSurfaceCenter.length();
+  const idealHorizDist = 0.36;
+  const pullTowardAvatar = Math.max(0, Math.min(0.28, distToCenter - idealHorizDist));
+
+  const halfHeight = prof.objectId === "slop_smartphone" ? prof.dimensionsM[2] * 0.5 : prof.dimensionsM[1] * 0.5;
+  const restPosition = new THREE.Vector3(
+    surfPos.x - forward.x * pullTowardAvatar + right.x * (handSign * 0.06),
+    surfPos.y + halfHeight,
+    surfPos.z - forward.z * pullTowardAvatar + right.z * (handSign * 0.06),
+  );
+
+  const baseEuler = new THREE.Euler(...(prof.defaultRestWorldEulerRad ?? [0, 0, 0]));
+  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), actorHeading);
+  const restQuaternion = qYaw.multiply(new THREE.Quaternion().setFromEuler(baseEuler)).normalize();
+
+  const interaction = session.solve({
+    object: {
+      profile: prof,
+      mesh: req.objectMesh,
+      restPosition,
+      restQuaternion,
+    },
+    action: req.action,
+    frame: req.frame,
+    timing: req.timing ?? STANDARD_TIMING_WINDOW,
+    hand: req.hand,
+  });
+
+  return {
+    session,
+    appliedPosture: posture,
+    actorWorldPosition: actorPos,
+    actorHeadingRad: actorHeading,
+    objectRestWorldPosition: restPosition,
+    objectRestWorldQuaternion: restQuaternion,
+    interaction,
+  };
+}
+
+// ============================================================================
+// 4. PROJECT 32 (CASE 32) — ALL 3 SCENES (SARAH PHONE, LÉO DESK, EMMA GAMEPAD)
+// ============================================================================
+
 export const CASE32_ENTRY_HELD_TIMING_WINDOW: FsmTimingWindow = Object.freeze({
   prepStartFrame: -60,
   approachStartFrame: -50,
@@ -361,21 +836,15 @@ export const CASE32_ENTRY_HELD_TIMING_WINDOW: FsmTimingWindow = Object.freeze({
 }) as FsmTimingWindow;
 
 export interface Case32PhoneSolveOptions {
-  /**
-   * "entry_held": phone is already held at the right ear from frame 0 (`resolve32.mjs` contract).
-   * "pickup_from_table": avatar picks up the phone from `restPosition` and brings it to the right ear.
-   * "call_then_shock_view": holds phone at ear for frames `0..90`, then lowers slightly in front of face at frame `106..186` (`shock`).
-   */
   mode?: "entry_held" | "pickup_from_table" | "call_then_shock_view";
-  /** World position of the phone when on a table (used in `pickup_from_table` or as fallback reference) */
   restPosition?: THREE.Vector3;
   restQuaternion?: THREE.Quaternion;
   hand?: HandSide;
 }
 
 /**
- * Solve a frame of Case 32 Scene 1 (Sarah's smartphone interaction in `rennrat-house-1-interior`)
- * on EITHER a Polyfork rig (`front-desk-clerk-99f0c2.glb`) OR a VRM avatar (`Twist.vrm` / `Seed-san.vrm`).
+ * Scene 1 of Case 32: Sarah's smartphone interaction in `rennrat-house-1-interior` (`Salon familial lavande`).
+ * Works on EITHER Polyfork (`front-desk-clerk-99f0c2.glb`) OR VRM (`Twist.vrm` / `Seed-san.vrm`).
  */
 export function solveCase32PhoneFrame(
   sessionOrAvatar: InteractionSession | AvatarInput,
@@ -391,7 +860,6 @@ export function solveCase32PhoneFrame(
   const mode = options.mode ?? "entry_held";
   const hand = options.hand ?? "right";
 
-  // Default reachable rest position in front of the avatar if none is provided
   const hipsNode = session.host.humanoid.getNormalizedBoneNode("hips" as never);
   const headNode = session.host.humanoid.getNormalizedBoneNode("head" as never);
   const hipsPos = new THREE.Vector3(0, 0.92, 0);
@@ -426,11 +894,7 @@ export function solveCase32PhoneFrame(
     });
   }
 
-  // In Case 32 Scene 1 (`resolve32.mjs` lines 111-119):
-  // - Frames 0..90: Sarah listens at the phone (`call_ear`)
-  // - Frames 106..186: `shock` reaction (can either stay `call_ear` or switch to `text_view` in `call_then_shock_view`)
   const action = mode === "call_then_shock_view" && frame >= 106 ? "text_view" : "call_ear";
-
   return session.solve({
     object: {
       profile: SLOP_SMARTPHONE_PROFILE,
@@ -442,5 +906,311 @@ export function solveCase32PhoneFrame(
     frame: Math.max(0, frame),
     timing: CASE32_ENTRY_HELD_TIMING_WINDOW,
     hand,
+  });
+}
+
+export interface Case32LeoProps {
+  keyboard: THREE.Object3D;
+  mouse: THREE.Object3D;
+  headset: THREE.Object3D;
+}
+
+export interface Case32LeoFrameResult {
+  phase: "mouse_and_keyboard" | "headset_mic_order" | "keyboard_relief";
+  boomAngleRad: number;
+  micTipWorld: THREE.Vector3;
+  rightHandToTargetErrorM: number;
+  leftHandToKeyboardErrorM: number;
+  activeKeystrokeId: string | null;
+  interaction: InteractionResult;
+}
+
+/**
+ * Scene 2 of Case 32: Léo seated at `office-desk-021eb3` in `rennrat-house-1-interior` (`Chambre et bureau de jeu`, `281` frames @ 24fps):
+ * - Applies seated posture (`chair-gaming`).
+ * - Attaches `headset` to `Head` and animates its articulated `boom` hinge (`frames 65..129`: `-0.65 rad -> 0 rad`).
+ * - Solves Léo's hands across the 3 narrative phases:
+ *   1. `frames 0..64` (`mouse_and_keyboard`): left hand on keyboard, right hand on mouse (`frames 0..35`) -> keyboard (`frames 36..64`).
+ *   2. `frames 65..192` (`headset_mic_order`): left hand on keyboard, right hand reaches up to grasp/adjust the headset `boom` microphone tip!
+ *   3. `frames 193..281` (`keyboard_relief`): both hands on keyboard home row (`type_discrete_keys`).
+ */
+export function solveCase32LeoDeskFrame(
+  sessionOrAvatar: InteractionSession | AvatarInput,
+  props: Case32LeoProps,
+  frame: number,
+  options: {
+    seatSurfaceYM?: number;
+    keyboardWorldPos?: THREE.Vector3;
+    keyboardWorldQuat?: THREE.Quaternion;
+    mouseWorldPos?: THREE.Vector3;
+  } = {},
+): Case32LeoFrameResult {
+  const session =
+    sessionOrAvatar instanceof InteractionSession
+      ? sessionOrAvatar
+      : new InteractionSession(sessionOrAvatar);
+
+  session.host.scene.updateMatrixWorld(true);
+  const rootPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const seatY = options.seatSurfaceYM ?? rootPos.y + 0.46;
+
+  // Narrative head & torso angles from `resolve32.mjs` lines 54-79
+  const torsoEuler: [number, number, number] =
+    frame >= 110 && frame <= 210 ? [0.14, 0, 0] : [0.04, 0, 0];
+  const headEuler: [number, number, number] =
+    frame < 50 ? [0.04, -0.16, 0.02] : frame >= 220 ? [-0.03, 0.10, 0.02] : [-0.02, 0, 0];
+
+  applyStudioPosture(session, "seated", {
+    seatSurfaceYM: seatY,
+    torsoEulerRad: torsoEuler,
+    headEulerRad: headEuler,
+  });
+
+  const avatarFrame = getAvatarFrameWorld(session.vrm);
+  // Right-handed basis for desk props: +X = avatar's right, +Y = world up, +Z = toward the avatar (front edge of keyboard)
+  const avatarYawQ = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(avatarFrame.right, avatarFrame.up, avatarFrame.forward.clone().negate()),
+  );
+
+  // Place keyboard and mouse on the desk in front of Léo if not overridden
+  const deskY = seatY + 0.30;
+  const kbPos =
+    options.keyboardWorldPos ??
+    rootPos
+      .clone()
+      .addScaledVector(avatarFrame.forward, 0.42)
+      .addScaledVector(avatarFrame.right, -0.04)
+      .setY(deskY);
+  const kbQuat = options.keyboardWorldQuat ?? avatarYawQ.clone();
+  props.keyboard.position.copy(kbPos);
+  props.keyboard.quaternion.copy(kbQuat);
+  props.keyboard.updateMatrixWorld(true);
+
+  const mousePos =
+    options.mouseWorldPos ??
+    rootPos
+      .clone()
+      .addScaledVector(avatarFrame.forward, 0.40)
+      .addScaledVector(avatarFrame.right, 0.24)
+      .setY(deskY + 0.015);
+  props.mouse.position.copy(mousePos);
+  props.mouse.quaternion.copy(kbQuat);
+  props.mouse.updateMatrixWorld(true);
+
+  // Attach headset to Léo's Head bone and articulate the `boom` microphone hinge (`frames 65..129`)
+  const headNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+  const headPos = new THREE.Vector3();
+  const headQuat = new THREE.Quaternion();
+  if (headNode) {
+    headNode.getWorldPosition(headPos);
+    headNode.getWorldQuaternion(headQuat);
+  }
+  props.headset.position.copy(headPos).add(new THREE.Vector3(0, 0.065, 0).applyQuaternion(headQuat));
+  props.headset.quaternion.copy(headQuat);
+
+  let boomT = THREE.MathUtils.clamp((frame - 65) / (129 - 65), 0, 1);
+  boomT = boomT * boomT * (3 - 2 * boomT);
+  const boomAngleRad = -0.65 + (0 - -0.65) * boomT;
+  const boomObj = props.headset.getObjectByName("boom");
+  if (boomObj) {
+    boomObj.rotation.x = boomAngleRad;
+  }
+  props.headset.updateMatrixWorld(true);
+
+  const micTipObj = props.headset.getObjectByName("mic_tip") ?? boomObj ?? props.headset;
+  const micTipWorld = micTipObj.getWorldPosition(new THREE.Vector3());
+
+  // Solve keyboard typing base for both hands first
+  const interaction = session.solve({
+    object: {
+      profile: SLOP_KEYBOARD_PROFILE,
+      mesh: props.keyboard,
+      restPosition: kbPos,
+      restQuaternion: kbQuat,
+    },
+    action: "type_discrete_keys",
+    frame: Math.max(30, frame),
+    timing: CASE32_ENTRY_HELD_TIMING_WINDOW,
+  });
+
+  const leftHandNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
+  const rightHandNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
+  const leftHomeWorld = new THREE.Vector3(-0.12, 0.028, 0.05).applyQuaternion(kbQuat).add(kbPos);
+  const rightHomeWorld = new THREE.Vector3(0.12, 0.028, 0.05).applyQuaternion(kbQuat).add(kbPos);
+
+  let phase: Case32LeoFrameResult["phase"] = "keyboard_relief";
+  let rightTargetWorld = rightHomeWorld.clone();
+  let rightContactLocal = session.rightBasis.typingContactLocal.clone();
+
+  if (frame < 65) {
+    phase = "mouse_and_keyboard";
+    const mouseBlend = frame <= 35 ? 1.0 : Math.max(0, 1.0 - (frame - 35) / 25);
+    const mouseContactWorld = mousePos.clone().add(new THREE.Vector3(0, 0.025, 0));
+    rightTargetWorld.lerp(mouseContactWorld, mouseBlend);
+    rightContactLocal = session.rightBasis.typingContactLocal
+      .clone()
+      .lerp(session.rightBasis.palmCenterLocal, mouseBlend);
+
+    const poleRight = rootPos
+      .clone()
+      .addScaledVector(avatarFrame.right, 0.34)
+      .addScaledVector(avatarFrame.up, seatY - rootPos.y + 0.18)
+      .addScaledVector(avatarFrame.forward, 0.12);
+    solveArmIkWithPalmOrientation(
+      session.vrm,
+      session.rightBasis,
+      rightTargetWorld,
+      rightContactLocal,
+      poleRight,
+      avatarFrame.forward.clone(),
+      new THREE.Vector3(0, -1, 0),
+      1.0,
+    );
+    applyAnatomicalFingerCurl(session.vrm, session.rightBasis, GRIP_FAMILY_TEMPLATES.keystroke, 0.85);
+    session.host.update(0);
+    session.host.scene.updateMatrixWorld(true);
+  } else if (frame <= 192) {
+    phase = "headset_mic_order";
+    // Smoothly reach from keyboard up to the headset microphone boom tip (`frames 65..85`), hold (`85..175`), lower (`175..192`)
+    const reachIn = THREE.MathUtils.smoothstep(frame, 65, 85);
+    const reachOut = 1.0 - THREE.MathUtils.smoothstep(frame, 175, 192);
+    const micWeight = Math.min(reachIn, reachOut);
+
+    // Pinch point just on the outer side of the microphone boom so the hand never penetrates the face
+    const micGraspWorld = micTipWorld
+      .clone()
+      .addScaledVector(avatarFrame.right, 0.022)
+      .addScaledVector(avatarFrame.forward, 0.012);
+    rightTargetWorld.lerp(micGraspWorld, micWeight);
+    rightContactLocal = session.rightBasis.typingContactLocal
+      .clone()
+      .lerp(session.rightBasis.gripCenterLocal, micWeight);
+
+    const poleRight = rootPos
+      .clone()
+      .addScaledVector(avatarFrame.right, 0.32)
+      .addScaledVector(avatarFrame.up, seatY - rootPos.y + 0.28)
+      .addScaledVector(avatarFrame.forward, 0.18);
+
+    const desiredDistal = avatarFrame.up
+      .clone()
+      .multiplyScalar(0.75)
+      .addScaledVector(avatarFrame.right, -0.65)
+      .normalize();
+    const desiredPalmNormal = avatarFrame.right.clone().negate();
+
+    solveArmIkWithPalmOrientation(
+      session.vrm,
+      session.rightBasis,
+      rightTargetWorld,
+      rightContactLocal,
+      poleRight,
+      desiredDistal,
+      desiredPalmNormal,
+      1.0,
+    );
+    applyAnatomicalFingerCurl(session.vrm, session.rightBasis, GRIP_FAMILY_TEMPLATES.pinch, micWeight);
+    session.host.update(0);
+    session.host.scene.updateMatrixWorld(true);
+  }
+
+  const rHandNow = rightHandNode
+    ? rightContactLocal
+        .clone()
+        .applyQuaternion(rightHandNode.getWorldQuaternion(new THREE.Quaternion()))
+        .add(rightHandNode.getWorldPosition(new THREE.Vector3()))
+    : rightTargetWorld;
+  const lHandNow = leftHandNode
+    ? session.leftBasis.typingContactLocal
+        .clone()
+        .applyQuaternion(leftHandNode.getWorldQuaternion(new THREE.Quaternion()))
+        .add(leftHandNode.getWorldPosition(new THREE.Vector3()))
+    : leftHomeWorld;
+
+  return {
+    phase,
+    boomAngleRad: Number(boomAngleRad.toFixed(4)),
+    micTipWorld,
+    rightHandToTargetErrorM: Number(rHandNow.distanceTo(rightTargetWorld).toFixed(4)),
+    leftHandToKeyboardErrorM: Number(lHandNow.distanceTo(leftHomeWorld).toFixed(4)),
+    activeKeystrokeId: interaction.activeKeystrokeId,
+    interaction,
+  };
+}
+
+export interface Case32EmmaProps {
+  controller: THREE.Object3D;
+  headset?: THREE.Object3D;
+}
+
+/**
+ * Scene 3 of Case 32: Emma seated cross-legged on the rug in `herytstory-house-1-interior` (`Suite aux boiseries claires`, `184` frames @ 24fps)
+ * playing two-handed on `controller` (`play_two_hands`) with `headset`.
+ * Works on EITHER Polyfork (`teen-player-37865e.glb`) OR VRM (`Twist.vrm` / `Seed-san.vrm`).
+ */
+export function solveCase32EmmaGamingFrame(
+  sessionOrAvatar: InteractionSession | AvatarInput,
+  props: Case32EmmaProps,
+  frame: number,
+): InteractionResult {
+  const session =
+    sessionOrAvatar instanceof InteractionSession
+      ? sessionOrAvatar
+      : new InteractionSession(sessionOrAvatar);
+
+  // Expressive torso & head reaction keyframes from `resolve32.mjs` lines 80-100
+  const torsoEuler: [number, number, number] =
+    frame < 65
+      ? [0.06, 0, 0]
+      : frame < 112
+        ? [-0.02, 0, 0]
+        : frame < 151
+          ? [-0.03, 0.06, 0]
+          : [-0.08, 0, 0];
+  const headEuler: [number, number, number] =
+    frame < 65
+      ? [0.02, 0.04, 0]
+      : frame < 112
+        ? [-0.12, 0.04, 0]
+        : frame < 151
+          ? [-0.10, -0.14, 0.04]
+          : [-0.14, 0.08, -0.02];
+
+  applyStudioPosture(session, "crossleg", {
+    torsoEulerRad: torsoEuler,
+    headEulerRad: headEuler,
+  });
+
+  if (props.headset) {
+    const headNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+    if (headNode) {
+      const headPos = headNode.getWorldPosition(new THREE.Vector3());
+      const headQuat = headNode.getWorldQuaternion(new THREE.Quaternion());
+      props.headset.position.copy(headPos).add(new THREE.Vector3(0, 0.065, 0).applyQuaternion(headQuat));
+      props.headset.quaternion.copy(headQuat);
+      props.headset.updateMatrixWorld(true);
+    }
+  }
+
+  const avatarFrame = getAvatarFrameWorld(session.vrm);
+  const rootPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const restPosition = rootPos
+    .clone()
+    .addScaledVector(avatarFrame.forward, 0.34)
+    .addScaledVector(avatarFrame.up, 0.42);
+  const restQuaternion = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(avatarFrame.right.clone().negate(), avatarFrame.up, avatarFrame.forward),
+  );
+
+  return session.solve({
+    object: {
+      profile: SLOP_CONTROLLER_PROFILE,
+      mesh: props.controller,
+      restPosition,
+      restQuaternion,
+    },
+    action: "play_two_hands",
+    frame: Math.max(0, frame),
+    timing: CASE32_ENTRY_HELD_TIMING_WINDOW,
   });
 }

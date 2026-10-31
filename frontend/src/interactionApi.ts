@@ -242,15 +242,33 @@ export {
 export { MIXAMO_TO_VRM, wrapSkeletonAsHumanoidHost } from "./rigAdapter";
 export type { HumanoidHost } from "./rigAdapter";
 export {
+  applyStudioPosture,
   CASE32_ENTRY_HELD_TIMING_WINDOW,
+  createSlopControllerProp,
+  createSlopHeadsetProp,
+  createSlopKeyboardProp,
+  createSlopMonitorProp,
+  createSlopMouseProp,
   createSlopSmartphoneProp,
   extractStudioSetAnchors,
+  placeAndSolveOnStudioSurface,
+  SLOP_CONTROLLER_PROFILE,
+  SLOP_KEYBOARD_PROFILE,
+  SLOP_MOUSE_PROFILE,
   SLOP_SMARTPHONE_PROFILE,
+  solveCase32EmmaGamingFrame,
+  solveCase32LeoDeskFrame,
   solveCase32PhoneFrame,
   STUDIO_SURFACE_ASSETS,
 } from "./slopStudioAdapter";
 export type {
+  Case32EmmaProps,
+  Case32LeoFrameResult,
+  Case32LeoProps,
   Case32PhoneSolveOptions,
+  PlaceAndSolveOnSurfaceRequest,
+  PlaceAndSolveOnSurfaceResult,
+  StudioPostureKind,
   StudioSetAnchorCatalog,
   StudioSurfaceAnchor,
 } from "./slopStudioAdapter";

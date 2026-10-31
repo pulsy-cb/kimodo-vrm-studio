@@ -107,3 +107,56 @@ Le module [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapte
   - `frames 0, 45, 90` (`call_ear`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `maxPenMm: 0.00 mm`, `contacts: 8` phalanges enroulées autour du téléphone, `phoneToHeadDistM: 0.154 m`.
   - `frame 120` (`text_view`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `maxPenMm: 0.00 mm`, `contacts: 9` phalanges, `phoneToHeadDistM: 0.367 m`.
 - Rendu comparatif côte-à-côte généré dans `.local/generalization/case32_polyfork_vs_vrm.png`.
+
+---
+
+## 4. Scène 2 du Projet 32 : Léo au bureau PC (`solveCase32LeoDeskFrame`)
+
+Dans `Chambre et bureau de jeu` (`rennrat-house-1-interior`, `281` frames @ 24 fps), Léo (`student-in-a-hoodie-7c8223.glb` ou VRM) est assis sur la chaise gaming (`office-chair-7c9874`) devant le bureau (`office-desk-021eb3`) :
+- **Posture assise analytique (`applyStudioPosture(session, "seated")`)** : IK analytique 2-segments (`UpperLeg`/`LowerLeg`/`Foot`) sur les os normalisés (`hipsY = 0.528 m` sur Polyfork, `0.578 m` sur VRM) avec pieds posés à plat au sol.
+- **Casque micro articulé (`createSlopHeadsetProp()`)** : fixé sur l'os `Head` avec son bras `boom` qui pivote de `-0.65 rad` à `0.0 rad` entre `frames 65..129`.
+- **Séquence des 3 phases de mains (`solveCase32LeoDeskFrame`)** :
+  1. `frames 0..64` (`mouse_and_keyboard`) : main gauche sur le clavier (`SLOP_KEYBOARD_PROFILE`), main droite sur la souris (`SLOP_MOUSE_PROFILE`, `frames 0..35`) puis transition vers le clavier (`frames 36..64`).
+  2. `frames 65..192` (`headset_mic_order`) : main gauche sur le clavier, main droite qui monte pincer/ajuster l'embout du micro (`mic_tip`) pendant que le `boom` s'abaisse devant la bouche.
+  3. `frames 193..281` (`keyboard_relief`) : frappe discrète à 10 zones (`type_discrete_keys`) des deux mains sur le clavier.
+
+### Résultats vérifiés (`tests/test_case32_full_scenes_and_surface_anchors.mjs`)
+- **Léo Polyfork (`student-in-a-hoodie-7c8223.glb`)** :
+  - `frame 20` (`mouse_and_keyboard`) : `rightErrMm: 0.0 mm`, `leftErrMm: 0.1 mm`, `boomAngleRad: -0.65 rad`.
+  - `frame 130` (`headset_mic_order`) : `rightErrMm: 0.0 mm` sur l'embout du micro, `leftErrMm: 4.5 mm`, `boomAngleRad: 0.0 rad`.
+  - `frame 230` (`keyboard_relief`) : `rightErrMm: 7.0 mm` (décalage de frappe active), `leftErrMm: 0.1 mm`.
+- **Avatar VRM (`VRM1_Constraint_Twist_Sample.vrm`)** :
+  - `frame 20` : `rightErrMm: 0.0 mm`, `leftErrMm: 0.0 mm`.
+  - `frame 130` : `rightErrMm: 0.0 mm`, `leftErrMm: 4.7 mm`.
+  - `frame 230` : `rightErrMm: 7.0 mm`, `leftErrMm: 0.0 mm`.
+
+---
+
+## 5. Scène 3 du Projet 32 : Emma assise en tailleur avec manette (`solveCase32EmmaGamingFrame`)
+
+Dans `Suite aux boiseries claires` (`herytstory-house-1-interior`, `184` frames @ 24 fps), Emma (`teen-player-37865e.glb` ou VRM) est assise en tailleur sur le tapis (`wool-rug-ab2bd1`) avec son casque (`headset`) et joue des deux mains sur la manette (`SLOP_CONTROLLER_PROFILE`, `play_two_hands`) :
+- **Posture en tailleur (`applyStudioPosture(session, "crossleg")`)** : abaisse le bassin à `hipsY = 0.17 m` au-dessus du tapis et croise les jambes avec les genoux ouverts sur les côtés (`±0.58 m`).
+- **Co-manipulation bimanuelle (`play_two_hands`)** : les deux mains verrouillées sur les poignées gauche et droite (`slop_controller_left_horn` / `slop_controller_right_horn`) avec oscillation active des pouces sur les joysticks sur VRM.
+
+### Résultats vérifiés (`tests/test_case32_full_scenes_and_surface_anchors.mjs`)
+- **Emma Polyfork (`teen-player-37865e.glb`)** : `feasible: true`, `state: "hold_or_use"`, `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`, `hipsY: 0.17 m` sur toutes les frames (`20, 80, 130, 170`).
+- **Emma VRM (`VRM1_Constraint_Twist_Sample.vrm`)** : `feasible: true`, `state: "hold_or_use"`, `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`, `maxPenMm: 0.0 mm`, `hipsY: 0.17 m`.
+- Rendu comparatif généré dans `.local/generalization/case32_scene2_leo_and_scene3_emma.png`.
+
+---
+
+## 6. Placement et résolution automatiques sur les `surfaceAnchors` (`placeAndSolveOnStudioSurface`)
+
+La fonction `placeAndSolveOnStudioSurface(req)` ([`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts)) permet de passer directement n'importe quelle `StudioSurfaceAnchor` extraite d'une maison ou d'un bâtiment de `slop-newyork` (`extractStudioSetAnchors(set)`) :
+1. Détecte automatiquement s'il existe une chaise (`action: "sit"`) dans `postureAnchors` à moins de `1.15 m` de la surface (ex. chaise de bureau devant `office-desk-021eb3` ou chaise de salle à manger devant `dining-table-7af83a`) ou si la surface est basse (`coffee_table`, `media_unit`, `bedside`), et applique automatiquement la posture `"seated"` ou `"standing"`.
+2. Positionne l'objet 3D (`slop_smartphone`, `mug`, `water_bottle`, `book`, `tv_remote`, `slop_controller`, `slop_keyboard`, `slop_mouse`) sur le plateau (`topY`) à distance ergonomique du bord faisant face au personnage.
+3. Résout l'interaction demandée (`call_ear`, `text_view`, `drink_handle`, `drink_bottle`, `read_open`, `press_remote`, etc.) avec `0.0 mm` d'erreur d'ancre et `0.0 mm` de pénétration des phalanges :
+
+| Surface (`rennrat-house-1`) | Pièce | Posture auto | Objet / Action | `anchorErrMm` | `maxPenMm` |
+|---|---|---|---|---|---|
+| `coffee_table` (`coffee-table-acc698`) | `Salon familial lavande` | `seated` | `slop_smartphone` (`call_ear`) | **`0.0 mm`** | **`0.0 mm`** |
+| `desk` (`office-desk-021eb3` + chaise) | `Chambre et bureau de jeu` | `seated` | `slop_smartphone` (`text_view`) | **`0.0 mm`** | **`0.0 mm`** |
+| `dining_table` (`dining-table-7af83a` + chaise) | `Cuisine familiale` | `seated` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** |
+| `bedside` (`bedside-table-740c6b`) | `Chambre et bureau de jeu` | `seated` | `slop_smartphone` (`call_ear`) | **`0.0 mm`** | **`0.0 mm`** |
+
+- Rendu visuel généré dans `.local/generalization/studio_surface_anchors_auto_place.png`.

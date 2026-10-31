@@ -45,7 +45,10 @@ export type InteractionActionId =
   | "pick_thin_pinch"
   | "handover_transfer"
   | "press_button"
-  | "type_discrete_keys";
+  | "type_discrete_keys"
+  | "drink_vessel"
+  | "read_held"
+  | "point_remote";
 
 export interface ContactRegionBoxLocal {
   id: string;
@@ -877,6 +880,49 @@ export function queryObjectSurfacePoint(
     };
   }
 
+  // Case 1b: upright axisymmetric solid (bottle / can / glass without handle): exact cylinder instead of its bounding box,
+  // so grasps rotated about the vertical axis still see a round surface.
+  if (isAxisymmetricUprightObject(profile)) {
+    const radius = Math.min(wx, wz) * 0.5;
+    const rad = Math.hypot(pLocal.x, pLocal.z);
+    const dirX = rad > 1e-9 ? pLocal.x / rad : 1;
+    const dirZ = rad > 1e-9 ? pLocal.z / rad : 0;
+    const inside = rad < radius && Math.abs(pLocal.y) < hy;
+    const closest = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    let signedDistance: number;
+    let penetration = 0;
+    if (inside) {
+      const dSide = radius - rad;
+      const dCap = hy - Math.abs(pLocal.y);
+      if (dSide <= dCap) {
+        closest.set(dirX * radius, pLocal.y, dirZ * radius);
+        normal.set(dirX, 0, dirZ);
+        penetration = dSide;
+      } else {
+        const sy = pLocal.y >= 0 ? 1 : -1;
+        closest.set(pLocal.x, sy * hy, pLocal.z);
+        normal.set(0, sy, 0);
+        penetration = dCap;
+      }
+      signedDistance = -penetration;
+    } else {
+      closest.set(dirX * Math.min(rad, radius), THREE.MathUtils.clamp(pLocal.y, -hy, hy), dirZ * Math.min(rad, radius));
+      const delta = pLocal.clone().sub(closest);
+      signedDistance = delta.length();
+      if (signedDistance > 1e-9) normal.copy(delta).divideScalar(signedDistance);
+      else normal.set(dirX, 0, dirZ);
+    }
+    return {
+      closestPointWorld: closest.applyMatrix4(objectMesh.matrixWorld),
+      normalWorld: normal.applyQuaternion(qWorld).normalize(),
+      signedDistanceM: signedDistance,
+      isPenetrating: inside,
+      penetrationDepthM: penetration,
+      inForbiddenRegion,
+    };
+  }
+
   // Case 2: Standard 3D solid OBB / Cylinder + optional MeshBVH refinement
   const dx = Math.abs(pLocal.x) - hx;
   const dy = Math.abs(pLocal.y) - hy;
@@ -1071,7 +1117,40 @@ export function estimateCandidateGraspsFromGeometry(
     const midSpan = [wx, wy, wz].sort((a, b) => a - b)[1];
     const isThin = objectProfile.isThinMesh || minSpan <= 0.004;
 
-    if (isThin) {
+    const isUprightCylinder =
+      objectProfile.geometricFamily === "cylinder_mug" && !objectProfile.handleSpecLocal && !isThin;
+    if (isUprightCylinder) {
+      // Bottle / can / glass: wrap the SIDE of the cylinder (palm on the lateral surface, fingers around the circumference),
+      // same template as the hand-authored mug body grasp. Right hand on the -x side, left hand on the +x side.
+      const sgn = handSide === "right" ? -1 : 1;
+      const radius = wx * 0.5;
+      baseAnchors = [
+        {
+          id: `${objectProfile.objectId}_auto_cylinder_wrap_${handSide}`,
+          label: `Prise cylindrique auto (diametre ${Math.round(wx * 1000)}mm)`,
+          action,
+          handSide,
+          role: "primary",
+          gripFamily: "power_wrap",
+          localPosition: [sgn * (radius - 0.004), 0, 0],
+          localDistalAxis: [0, 0, -1],
+          localPalmNormal: [-sgn, 0, 0],
+          approachDirectionLocal: [-sgn, 0, 0],
+          preContactOffsetM: 0.05,
+          apertureSpanM: wx,
+          baseFingerCurl: {
+            index: [0.58, 0.74, 0.46],
+            middle: [0.62, 0.78, 0.48],
+            ring: [0.62, 0.78, 0.48],
+            little: [0.56, 0.72, 0.44],
+            thumbOpposition: 0.52,
+            thumbFlexion: [0.28, 0.42, 0.32],
+            spread: [0.05, 0.02, -0.02, -0.05],
+          },
+          qualityScore: 0.9,
+        },
+      ];
+    } else if (isThin) {
       baseAnchors = [
         {
           id: `${objectProfile.objectId}_auto_thin_pinch_${handSide}`,
@@ -1222,6 +1301,41 @@ const CUSTOM_OBJECT_PROFILES_STORAGE_KEY = "kimodo_custom_object_profiles_v2";
 const activeProfileRegistry: Record<string, InteractableObjectProfile> = structuredClone(
   BUILTIN_OBJECT_PROFILES,
 );
+
+const rotY = (v: [number, number, number], yaw: number): [number, number, number] => {
+  const c = Math.cos(yaw);
+  const sn = Math.sin(yaw);
+  return [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
+};
+
+/** True for objects whose grasp may be freely rotated about their vertical axis (upright bottle / can / glass without handle). */
+export function isAxisymmetricUprightObject(profile: InteractableObjectProfile): boolean {
+  return profile.geometricFamily === "cylinder_mug" && !profile.handleSpecLocal && !profile.isThinMesh;
+}
+
+/**
+ * Rotate the whole interaction description (grasp anchors + usage axes) about the object's local Y axis.
+ * Physically identical for axisymmetric objects; lets the solver put the hand on the side that faces it.
+ */
+export function rotateProfileAboutLocalY(profile: InteractableObjectProfile, yawRad: number): InteractableObjectProfile {
+  if (Math.abs(yawRad) < 1e-6) return profile;
+  return {
+    ...profile,
+    graspAnchors: profile.graspAnchors.map((a) => ({
+      ...a,
+      localPosition: rotY(a.localPosition, yawRad),
+      localDistalAxis: rotY(a.localDistalAxis, yawRad),
+      localPalmNormal: rotY(a.localPalmNormal, yawRad),
+      approachDirectionLocal: rotY(a.approachDirectionLocal, yawRad),
+      thumbTargetLocal: a.thumbTargetLocal ? rotY(a.thumbTargetLocal, yawRad) : undefined,
+    })),
+    usageAnchors: profile.usageAnchors.map((u) => ({
+      ...u,
+      objectFunctionalAxisLocal: rotY(u.objectFunctionalAxisLocal, yawRad),
+      objectUpAxisLocal: rotY(u.objectUpAxisLocal, yawRad),
+    })),
+  };
+}
 
 const mirrorX = (v: [number, number, number]): [number, number, number] => [-v[0], v[1], v[2]];
 

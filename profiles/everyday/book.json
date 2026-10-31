@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "2.0.0",
+  "objectId": "book",
+  "label": "Livre (150\u00d725\u00d7210 mm)",
+  "geometricFamily": "box_slab",
+  "dimensionsM": [
+    0.15,
+    0.025,
+    0.21
+  ],
+  "massKg": 0.45,
+  "isThinMesh": false,
+  "defaultRestWorldPos": [
+    0.2,
+    0.78,
+    -0.9
+  ],
+  "defaultRestWorldEulerRad": [
+    0,
+    0,
+    0
+  ],
+  "supportedActions": [
+    "read_held"
+  ],
+  "defaultAction": "read_held",
+  "graspAnchors": [],
+  "usageAnchors": [
+    {
+      "action": "read_held",
+      "label": "Lire un livre tenu devant le buste",
+      "referenceFrame": "chest",
+      "offsetM": [
+        0.0,
+        0.06,
+        0.32
+      ],
+      "objectFunctionalAxisLocal": [
+        0,
+        1,
+        0
+      ],
+      "targetFunctionalDirRef": [
+        0,
+        0.55,
+        -0.83
+      ],
+      "objectUpAxisLocal": [
+        0,
+        0,
+        -1
+      ],
+      "targetUpDirRef": [
+        0,
+        0.83,
+        0.55
+      ]
+    }
+  ],
+  "contactRegions": []
+}

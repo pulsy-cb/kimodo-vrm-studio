@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "2.0.0",
+  "objectId": "tv_remote",
+  "label": "Telecommande (45\u00d720\u00d7170 mm)",
+  "geometricFamily": "box_slab",
+  "dimensionsM": [
+    0.045,
+    0.02,
+    0.17
+  ],
+  "massKg": 0.1,
+  "isThinMesh": false,
+  "defaultRestWorldPos": [
+    0.2,
+    0.78,
+    -0.9
+  ],
+  "defaultRestWorldEulerRad": [
+    0,
+    0,
+    0
+  ],
+  "supportedActions": [
+    "point_remote"
+  ],
+  "defaultAction": "point_remote",
+  "graspAnchors": [],
+  "usageAnchors": [
+    {
+      "action": "point_remote",
+      "label": "Viser avec la telecommande",
+      "referenceFrame": "chest",
+      "offsetM": [
+        -0.05,
+        0.1,
+        0.34
+      ],
+      "objectFunctionalAxisLocal": [
+        0,
+        0,
+        -1
+      ],
+      "targetFunctionalDirRef": [
+        0,
+        0.1,
+        1
+      ],
+      "objectUpAxisLocal": [
+        0,
+        1,
+        0
+      ],
+      "targetUpDirRef": [
+        0,
+        1,
+        0
+      ]
+    }
+  ],
+  "contactRegions": []
+}

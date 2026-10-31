@@ -51,6 +51,9 @@ and calls `vrm.update(0)`. IK weights fade in and out along the lifecycle, so yo
 | `play_two_hands` | `gamepad` | both hands, animated thumbs |
 | `press_button` | `desk_button` | left index finger; plunger animation is up to you |
 | `type_discrete_keys` | `laptop_keyboard` | hands rest on the home row defined in the object's local axes; `activeKeystrokeId` tells the key hit |
+| `drink_vessel`, `carry_body` | `water_bottle` (data-only profile) | upright handle-less cylinder: side wrap, rotated about the object's axis to face the hand, either hand |
+| `read_held` | `book` (data-only profile) | box held in front of the chest |
+| `point_remote` | `tv_remote` (data-only profile) | box held pointing forward |
 | handover | `sheet` | `solveHandover(donor, receiver, {...})`, single authority per frame, no pose jump at the switch |
 
 New objects: `adaptObjectProfileToDimensions(base, [w,h,l], id)` (scaled variant), `importObjectProfileFromJson(json, false)`
@@ -61,7 +64,16 @@ New objects: `adaptObjectProfileToDimensions(base, [w,h,l], id)` (scaled variant
 `OUT_OF_REACH`, `OBJECT_TOO_LARGE_FOR_HAND`, `INCOMPLETE_PROFILE`, `HAND_SIDE_UNSUPPORTED`, `FORBIDDEN_CONTACT_ZONE`,
 `ANCHOR_ALIGNMENT_ERROR` (contact refused at first touch). Misuse (unknown profile id, handover through `solve`) throws.
 
+## Everyday objects without code
+
+`profiles/everyday/*.json` (water bottle, book, TV remote) contain only dimensions, family and a usage target; the grasp is synthesized
+(Level 2) and fingers close until they touch the surface. Load with `importObjectProfileFromJson(json, false)`.
+Checked by `tests/test_everyday_objects.mjs` (both hands, 3 placements each, 0 mm placement dependence, no penetration, >= 4 phalanges in contact).
+
 ## Known limits (be aware before integrating)
+
+- Grasp realism is validated numerically (contacts, penetration, anchor error) and by screenshots only: the palm of an auto-synthesized
+  grasp can stay several centimeters from the object (fingertips touch, knuckles hover); the hand-authored mug shows the same pattern.
 
 - No furniture/world collision inside the API (the studio keeps Rapier collisions separate): keep objects on reachable, free spots.
 - Reach: objects farther than ~1.45 × arm reach from the shoulder are refused (`OUT_OF_REACH`); the torso leans up to ~29° to help.

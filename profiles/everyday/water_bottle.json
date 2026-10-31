@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "2.0.0",
+  "objectId": "water_bottle",
+  "label": "Bouteille d'eau (\u00d866\u00d7220 mm)",
+  "geometricFamily": "cylinder_mug",
+  "dimensionsM": [
+    0.066,
+    0.22,
+    0.066
+  ],
+  "massKg": 0.55,
+  "isThinMesh": false,
+  "defaultRestWorldPos": [
+    0.2,
+    0.78,
+    -0.9
+  ],
+  "defaultRestWorldEulerRad": [
+    0,
+    0,
+    0
+  ],
+  "supportedActions": [
+    "drink_vessel",
+    "carry_body"
+  ],
+  "defaultAction": "drink_vessel",
+  "graspAnchors": [],
+  "usageAnchors": [
+    {
+      "action": "drink_vessel",
+      "label": "Boire a la bouteille",
+      "referenceFrame": "head",
+      "offsetM": [
+        -0.02,
+        -0.08,
+        0.15
+      ],
+      "objectFunctionalAxisLocal": [
+        0,
+        1,
+        0
+      ],
+      "targetFunctionalDirRef": [
+        0,
+        0.6,
+        -0.8
+      ],
+      "objectUpAxisLocal": [
+        0,
+        0,
+        1
+      ],
+      "targetUpDirRef": [
+        0,
+        0.8,
+        0.6
+      ]
+    }
+  ],
+  "contactRegions": []
+}

@@ -53,7 +53,9 @@ import {
   InteractableObjectProfile,
   InteractionActionId,
   isActionMirrorable,
+  isAxisymmetricUprightObject,
   mirrorProfileForHand,
+  rotateProfileAboutLocalY,
   queryObjectSurfacePoint,
 } from "./interactableObjectProfile";
 
@@ -247,8 +249,14 @@ export function adaptHandFingersToObjectSurface(
     }
   };
 
-  // Run up to 8 deterministic sub-iterations of whole-phalange capsule vs object surface clearance
-  const SUB_ITERS = closureWeight > 0.15 ? 8 : 2;
+  // Deterministic sub-iterations of whole-phalange capsule vs object surface clearance:
+  //  - a phalange that penetrates backs off (as before),
+  //  - at full grip, a phalange that hovers above the surface closes onto it ("close until contact"), proximal segments first,
+  //    so small objects (bottle, remote) get a real wrapped grip instead of the generic template curl.
+  const FULL_GRIP = closureWeight >= 0.9;
+  const SUB_ITERS = closureWeight > 0.15 ? (FULL_GRIP ? 16 : 8) : 2;
+  const MAX_FLEX: [number, number, number] = [1.35, 1.6, 1.1];
+  const CLOSE_GAP_M = 0.005;
   for (let iter = 0; iter < SUB_ITERS; iter++) {
     resetFingerIdentity();
     applyAnatomicalFingerCurl(vrm, basis, workingProfile, 1.0);
@@ -258,12 +266,15 @@ export function adaptHandFingersToObjectSurface(
     const capsules = evaluateHandPhalangeCapsulesWorld(vrm, avatarProfile, basis.side);
     let anyAdjusted = false;
 
+    // Pass 1: penetration and free gap of every phalange
+    const seg = new Map<string, { pen: number; gap: number }>();
     for (const cap of capsules) {
       if (cap.spec.finger === "palm") continue;
 
       // Sample 4 points along the phalange segment including center (0.50) and distal tip (1.00)
       const sampleRatios = [0.25, 0.50, 0.75, 1.0];
       let maxSegPen = 0.0;
+      let minGap = Infinity;
 
       // For thin sheets, fingers stay on +1 (top face) and thumb stays on -1 (bottom face)
       const expectedThinSide: 1 | -1 | undefined = objectProfile.isThinMesh
@@ -283,12 +294,20 @@ export function adaptHandFingersToObjectSurface(
         if (penWithRadius > maxSegPen) {
           maxSegPen = penWithRadius;
         }
+        const gapHere = qRes.isPenetrating ? -qRes.penetrationDepthM : qRes.signedDistanceM - softRadius;
+        if (gapHere < minGap) minGap = gapHere;
       }
+      seg.set(`${cap.spec.finger}:${cap.spec.segmentIndex}`, { pen: maxSegPen, gap: minGap });
+    }
 
-      if (maxSegPen > 0.0004) {
+    // Pass 2: adjust joints
+    for (const cap of capsules) {
+      if (cap.spec.finger === "palm") continue;
+      const info = seg.get(`${cap.spec.finger}:${cap.spec.segmentIndex}`)!;
+      const sIdx = cap.spec.segmentIndex;
+      if (info.pen > 0.0004) {
         // Reduce flexion on this joint and its parent joints so the phalange lifts cleanly onto the exterior surface
-        const backoffRad = Math.min(0.28, maxSegPen * 22.0);
-        const sIdx = cap.spec.segmentIndex;
+        const backoffRad = Math.min(0.28, info.pen * 22.0);
         if (cap.spec.finger === "thumb") {
           workingProfile.thumbFlexion[sIdx] = Math.max(-0.08, workingProfile.thumbFlexion[sIdx] - backoffRad);
           if (sIdx > 0) {
@@ -306,6 +325,24 @@ export function adaptHandFingersToObjectSurface(
           }
         }
         anyAdjusted = true;
+      } else if (FULL_GRIP && iter < SUB_ITERS - 5 && !objectProfile.isThinMesh && info.gap > CLOSE_GAP_M) {
+        // (growth stops 5 iterations before the end: the last passes only back off, so the final pose never penetrates)
+        // Close onto the surface, but only once the previous (proximal) segments of this finger are touching
+        const prev = sIdx > 0 ? seg.get(`${cap.spec.finger}:${sIdx - 1}`) : null;
+        if (prev && prev.gap > CLOSE_GAP_M * 2) continue;
+        const stepRad = Math.min(0.1, info.gap * 6.0);
+        if (cap.spec.finger === "thumb") {
+          if (workingProfile.thumbFlexion[sIdx] < MAX_FLEX[sIdx]) {
+            workingProfile.thumbFlexion[sIdx] += stepRad;
+            anyAdjusted = true;
+          }
+        } else {
+          const arr = workingProfile[cap.spec.finger as "index" | "middle" | "ring" | "little"];
+          if (arr[sIdx] < MAX_FLEX[sIdx]) {
+            arr[sIdx] += stepRad;
+            anyAdjusted = true;
+          }
+        }
       }
     }
 
@@ -534,15 +571,56 @@ export function solveSingleHandObjectInteraction(
 
   // Hand selection: explicit request, else the hand the profile was authored for. Grasps for the other hand are the
   // exact mirror image (symmetric objects only); handed grasps (e.g. a mug handle) are refused, never faked.
-  const authoredSide: HandSide =
-    objectProfile.graspAnchors.find((a) => a.action === action)?.handSide ?? "right";
+  const authoredAnchors = objectProfile.graspAnchors.filter((a) => a.action === action);
+  const authoredSide: HandSide = authoredAnchors[0]?.handSide ?? "right";
   const handSide: HandSide = preferredHand ?? authoredSide;
-  const handUnsupported = handSide !== authoredSide && !isActionMirrorable(objectProfile, action);
-  if (handSide !== authoredSide && !handUnsupported) {
+  // No authored anchor for this action: the generator synthesizes one directly for the requested hand (no mirroring needed)
+  const hasAuthored = authoredAnchors.length > 0;
+  const handUnsupported = hasAuthored && handSide !== authoredSide && !isActionMirrorable(objectProfile, action);
+  if (hasAuthored && handSide !== authoredSide && !handUnsupported) {
     objectProfile = mirrorProfileForHand(objectProfile, handSide);
   }
   const activeBasis = handSide === "right" ? rightBasis : leftBasis;
   const handCalib = handSide === "right" ? avatarProfile.rightHand : avatarProfile.leftHand;
+
+  // Axisymmetric upright objects (bottle, can, glass): turn the grasp about the object's own axis so the hand lands on the
+  // side that faces it (toward the avatar, slightly outward). Computed from the REST pose, hence stable over the whole lifecycle.
+  if (!handUnsupported && isAxisymmetricUprightObject(objectProfile)) {
+    if (!objectProfile.graspAnchors.some((a) => a.action === action && a.handSide === handSide)) {
+      // Level-2 object without an authored grasp for this action: materialize the synthesized candidate so it can be aligned
+      const synth = getPluggableGraspGenerator().computeCandidates({
+        objectProfile,
+        action,
+        handSide,
+        maxHandApertureM: handCalib.maxHandApertureM,
+        armReachM: handCalib.armReachM,
+        shoulderToObjectDistanceM: 0.4,
+      });
+      objectProfile = { ...objectProfile, graspAnchors: [...objectProfile.graspAnchors, ...synth.map((e) => e.candidate)] };
+    }
+    const grasp = objectProfile.graspAnchors.find((a) => a.action === action && a.handSide === handSide);
+    const hipsNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+    if (grasp && hipsNode) {
+      const hipsW = hipsNode.getWorldPosition(new THREE.Vector3());
+      const alignFrame = getAvatarFrameWorld(vrm);
+      const toAvatar = new THREE.Vector3(hipsW.x - restWorldPos.x, 0, hipsW.z - restWorldPos.z);
+      if (toAvatar.lengthSq() > 1e-6) {
+        toAvatar.normalize();
+        const outward = alignFrame.right.clone().multiplyScalar(handSide === "right" ? 1 : -1);
+        outward.y = 0;
+        const desired = toAvatar.addScaledVector(outward, 0.7).normalize();
+        const ld = desired.applyQuaternion(restWorldQuat.clone().invert());
+        ld.y = 0;
+        const a = new THREE.Vector3(grasp.localPosition[0], 0, grasp.localPosition[2]);
+        if (ld.lengthSq() > 1e-6 && a.lengthSq() > 1e-8) {
+          ld.normalize();
+          a.normalize();
+          const yaw = Math.atan2(a.z * ld.x - a.x * ld.z, a.x * ld.x + a.z * ld.z);
+          objectProfile = rotateProfileAboutLocalY(objectProfile, yaw);
+        }
+      }
+    }
+  }
   const shoulderName =
     handSide === "right" ? VRMHumanBoneName.RightUpperArm : VRMHumanBoneName.LeftUpperArm;
   const shoulderNode = vrm.humanoid.getNormalizedBoneNode(shoulderName);

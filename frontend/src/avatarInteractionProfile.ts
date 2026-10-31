@@ -432,22 +432,25 @@ export function buildAvatarInteractionProfile(
   const pLFoot = pos(VRMHumanBoneName.LeftFoot) || new THREE.Vector3(0.09, 0.09, 0);
   const pLSh = pos(VRMHumanBoneName.LeftUpperArm) || new THREE.Vector3(0.14, 1.28, 0);
   const pRSh = pos(VRMHumanBoneName.RightUpperArm) || new THREE.Vector3(-0.14, 1.28, 0);
-  const pLElb = pos(VRMHumanBoneName.LeftLowerArm) || new THREE.Vector3(0.36, 1.28, 0);
-  const pLWr = pos(VRMHumanBoneName.LeftHand) || new THREE.Vector3(0.57, 1.28, 0);
-  const pLMidMcp = pos(VRMHumanBoneName.LeftMiddleProximal) || new THREE.Vector3(0.64, 1.28, 0);
-  const pLMidPip = pos(VRMHumanBoneName.LeftMiddleIntermediate) || new THREE.Vector3(0.67, 1.28, 0);
-  const pLMidDip = pos(VRMHumanBoneName.LeftMiddleDistal) || new THREE.Vector3(0.69, 1.28, 0);
-  const pLIdxMcp = pos(VRMHumanBoneName.LeftIndexProximal) || new THREE.Vector3(0.64, 1.28, 0.02);
-  const pLLitMcp = pos(VRMHumanBoneName.LeftLittleProximal) || new THREE.Vector3(0.64, 1.28, -0.02);
+  const pLElb = pos(VRMHumanBoneName.LeftLowerArm) || pLSh.clone().add(new THREE.Vector3(0.22, 0, 0));
+  const pLWr = pos(VRMHumanBoneName.LeftHand) || pLElb.clone().add(new THREE.Vector3(0.21, 0, 0));
+  const pLMidMcp = pos(VRMHumanBoneName.LeftMiddleProximal);
+  const pLMidPip = pos(VRMHumanBoneName.LeftMiddleIntermediate);
+  const pLMidDip = pos(VRMHumanBoneName.LeftMiddleDistal);
+  const pLIdxMcp = pos(VRMHumanBoneName.LeftIndexProximal);
+  const pLLitMcp = pos(VRMHumanBoneName.LeftLittleProximal);
   const pLThigh = pos(VRMHumanBoneName.LeftUpperLeg) || new THREE.Vector3(0.09, 0.84, 0);
   const pLKnee = pos(VRMHumanBoneName.LeftLowerLeg) || new THREE.Vector3(0.09, 0.46, 0);
 
   const shoulderWidthM = pLSh.distanceTo(pRSh);
   const upperArmLengthM = pLSh.distanceTo(pLElb);
   const forearmLengthM = pLElb.distanceTo(pLWr);
-  const palmLengthM = pLWr.distanceTo(pLMidMcp);
-  const palmWidthM = pLIdxMcp.distanceTo(pLLitMcp);
-  const middleFingerLengthM = pLMidMcp.distanceTo(pLMidPip) + pLMidPip.distanceTo(pLMidDip) * 1.65;
+  const palmLengthM = pLMidMcp ? pLWr.distanceTo(pLMidMcp) : Math.max(0.068, Math.min(0.088, forearmLengthM * 0.34));
+  const palmWidthM = pLIdxMcp && pLLitMcp ? pLIdxMcp.distanceTo(pLLitMcp) : Math.max(0.068, Math.min(0.086, palmLengthM * 0.96));
+  const middleFingerLengthM =
+    pLMidMcp && pLMidPip && pLMidDip
+      ? pLMidMcp.distanceTo(pLMidPip) + pLMidPip.distanceTo(pLMidDip) * 1.65
+      : palmLengthM * 0.92;
   const maxArmReachM = upperArmLengthM + forearmLengthM + palmLengthM * 0.85;
   const upperLegLengthM = pLThigh.distanceTo(pLKnee);
   const lowerLegLengthM = pLKnee.distanceTo(pLFoot);
@@ -653,6 +656,41 @@ export function evaluateHandPhalangeCapsulesWorld(
       quatWorld: cylQuat,
       halfLengthM: phal.lengthM * 0.5,
     });
+  }
+
+  // Fallback for rigid hands without finger bones (e.g. Polyfork / Mixamo 31-joint rigs):
+  // emit a single palm capsule along the hand's distal axis so contact telemetry still measures palm-to-object clearance.
+  if (out.length === 0) {
+    const handBoneName = side === "right" ? VRMHumanBoneName.RightHand : VRMHumanBoneName.LeftHand;
+    const handNode = vrm.humanoid.getNormalizedBoneNode(handBoneName);
+    if (handNode) {
+      const basis = side === "right" ? profile.rightPalmBasis : profile.leftPalmBasis;
+      const startWorld = new THREE.Vector3();
+      const qWorld = new THREE.Quaternion();
+      handNode.getWorldPosition(startWorld);
+      handNode.getWorldQuaternion(qWorld);
+      const dirWorld = basis.distalAxisLocal.clone().applyQuaternion(qWorld).normalize();
+      const palmLenM = Math.max(0.055, (side === "right" ? profile.rightHand : profile.leftHand).palmLengthM);
+      const endWorld = startWorld.clone().addScaledVector(dirWorld, palmLenM);
+      const centerWorld = startWorld.clone().lerp(endWorld, 0.5);
+      const cylQuat = new THREE.Quaternion().setFromUnitVectors(upY, dirWorld);
+      out.push({
+        spec: {
+          id: `${side}Palm`,
+          boneName: handBoneName,
+          finger: "palm",
+          segmentIndex: 0,
+          lengthM: palmLenM,
+          radiusM: volumes.palmBoxHalfExtentsM[1] || 0.013,
+          restDirLocal: [basis.distalAxisLocal.x, basis.distalAxisLocal.y, basis.distalAxisLocal.z],
+        },
+        startWorld,
+        endWorld,
+        centerWorld,
+        quatWorld: cylQuat,
+        halfLengthM: palmLenM * 0.5,
+      });
+    }
   }
 
   return out;

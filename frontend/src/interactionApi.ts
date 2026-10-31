@@ -23,6 +23,7 @@ import {
   type InteractableObjectProfile,
   type InteractionActionId,
 } from "./interactableObjectProfile";
+import { type HumanoidHost, MIXAMO_TO_VRM, wrapSkeletonAsHumanoidHost } from "./rigAdapter";
 import {
   InteractionSolverFrameResult,
   solveDeskButtonPressInteraction,
@@ -31,6 +32,8 @@ import {
   solveSingleHandObjectInteraction,
   solveTwoHandGamepadInteraction,
 } from "./specializedSolvers";
+
+export type AvatarInput = VRM | HumanoidHost | THREE.Object3D;
 
 export type HandSide = "left" | "right";
 
@@ -126,21 +129,37 @@ function wrap(raw: InteractionSolverFrameResult, mesh?: THREE.Object3D): Interac
 }
 
 /**
- * Interaction solver bound to ONE avatar. Calibrates once (height, arm reach, hand aperture, palm frames) and then
- * solves any number of frames/objects. Create one per VRM; recreate if you swap the VRM.
+ * Interaction solver bound to ONE avatar (either a `VRM`, a `HumanoidHost`, or a raw Polyfork/Mixamo `THREE.Object3D`).
+ * Calibrates once (height, arm reach, hand aperture, palm frames) and then solves any number of frames/objects.
  */
 export class InteractionSession {
   public readonly vrm: VRM;
+  public readonly host: HumanoidHost;
+  public readonly isWrappedSkeleton: boolean;
   public readonly profile: AvatarInteractionProfile;
   public readonly leftBasis: AnatomicalPalmBasis;
   public readonly rightBasis: AnatomicalPalmBasis;
 
-  constructor(vrm: VRM, avatarId = "avatar", label = "VRM") {
-    this.vrm = vrm;
+  constructor(avatarOrRoot: AvatarInput, avatarId = "avatar", label?: string) {
+    const isHostOrVrm = Boolean(avatarOrRoot && typeof avatarOrRoot === "object" && "humanoid" in avatarOrRoot && avatarOrRoot.humanoid);
+    const resolvedHost: HumanoidHost = isHostOrVrm
+      ? (avatarOrRoot as HumanoidHost)
+      : wrapSkeletonAsHumanoidHost(avatarOrRoot as THREE.Object3D);
+    const resolvedVrm = resolvedHost as unknown as VRM;
+    const resolvedLabel = label ?? (isHostOrVrm ? "VRM" : "Polyfork");
+    this.vrm = resolvedVrm;
+    this.host = resolvedHost;
+    this.isWrappedSkeleton = !isHostOrVrm;
     // Calibration samples the T-pose and restores the current pose afterwards.
-    this.profile = buildAvatarInteractionProfile(vrm, avatarId, label, label);
-    this.leftBasis = computeAnatomicalPalmBasis(vrm, "left");
-    this.rightBasis = computeAnatomicalPalmBasis(vrm, "right");
+    this.profile = buildAvatarInteractionProfile(resolvedVrm, avatarId, resolvedLabel, resolvedLabel);
+    this.leftBasis = computeAnatomicalPalmBasis(resolvedVrm, "left");
+    this.rightBasis = computeAnatomicalPalmBasis(resolvedVrm, "right");
+  }
+
+  /** Reset the underlying normalized humanoid pose to rest and propagate to raw bones. */
+  public resetPose(): void {
+    this.host.humanoid.resetNormalizedPose();
+    this.host.update(0);
   }
 
   /**
@@ -220,6 +239,21 @@ export {
   isActionMirrorable,
   mirrorProfileForHand,
 } from "./interactableObjectProfile";
+export { MIXAMO_TO_VRM, wrapSkeletonAsHumanoidHost } from "./rigAdapter";
+export type { HumanoidHost } from "./rigAdapter";
+export {
+  CASE32_ENTRY_HELD_TIMING_WINDOW,
+  createSlopSmartphoneProp,
+  extractStudioSetAnchors,
+  SLOP_SMARTPHONE_PROFILE,
+  solveCase32PhoneFrame,
+  STUDIO_SURFACE_ASSETS,
+} from "./slopStudioAdapter";
+export type {
+  Case32PhoneSolveOptions,
+  StudioSetAnchorCatalog,
+  StudioSurfaceAnchor,
+} from "./slopStudioAdapter";
 export type { InteractableObjectProfile, InteractionActionId } from "./interactableObjectProfile";
 export type { AvatarInteractionProfile } from "./avatarInteractionProfile";
 export type { FsmTimingWindow } from "./interactionStateMachine";

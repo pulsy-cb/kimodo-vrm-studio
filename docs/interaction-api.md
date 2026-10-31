@@ -12,14 +12,15 @@ cd frontend && npm run build:lib      # -> dist-lib/kimodo-interaction.js + dist
 `three` and `@pixiv/three-vrm` are **externals** (your studio provides them: a single shared Three instance is required).
 Alternatively import `src/interactionApi.ts` directly from this repo.
 
-## Minimal use
+## Minimal use (VRM or Polyfork / Mixamo `THREE.Object3D`)
 
 ```ts
 import { InteractionSession, STANDARD_TIMING_WINDOW, offsetTimingWindow } from "kimodo-interaction";
 
-const session = new InteractionSession(vrm);            // once per VRM: calibrates height, reach, hand aperture, palm frames
+// Pass EITHER a loaded VRM (`VRM0` / `VRM1`) OR a raw Polyfork / Mixamo THREE.Object3D root directly:
+const session = new InteractionSession(vrmOrPolyforkRoot); // calibrates height, reach, hand aperture, palm frames once
 
-// every frame, AFTER your animation posed vrm.humanoid (normalized bones) for this frame:
+// every frame, AFTER your animation posed session.host.humanoid (normalized bones) for this frame:
 const r = session.solve({
   object: { profile: "smartphone", mesh: phoneMesh, restPosition, restQuaternion },
   action: "call_ear",
@@ -31,7 +32,9 @@ if (!r.feasible) console.warn(r.failureCode, r.diagnosticMessage);       // obje
 ```
 
 `solve()` adds arm / torso-lean / wrist / finger IK on top of your pose, moves `object.mesh` (world space, identity parent),
-and calls `vrm.update(0)`. IK weights fade in and out along the lifecycle, so your animation takes over outside the window.
+and calls `session.host.update(0)` (propagating normalized bone rotations to raw VRM or Polyfork Mixamo bones).
+For Polyfork / Mixamo 31-joint rigs without finger bones, the solver automatically skips the 16 finger-curl iterations and
+evaluates the palm contact capsule directly (`tests/test_rig_adapter_polyfork.mjs`).
 
 ## Conventions
 

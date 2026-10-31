@@ -49,7 +49,16 @@ export function wrapSkeletonAsHumanoidHost(
   root: THREE.Object3D,
   boneMap: Record<string, VRMHumanBoneName> = MIXAMO_TO_VRM,
 ): HumanoidHost {
+  // Temporarily place `root` at origin with identity rotation so `new VRMHumanoid` measures bone rest offsets
+  // in `root`-local space before parenting `normalizedHumanBonesRoot` under `root`.
+  const savedPos = root.position.clone();
+  const savedQuat = root.quaternion.clone();
+  const savedScale = root.scale.clone();
+  root.position.set(0, 0, 0);
+  root.quaternion.identity();
+  root.scale.set(1, 1, 1);
   root.updateMatrixWorld(true);
+
   const byName = new Map<string, THREE.Object3D>();
   root.traverse((o) => {
     if ((o as THREE.Bone).isBone || o.type === "Bone" || o.type === "Object3D" || o.type === "Group") byName.set(o.name, o);
@@ -64,10 +73,19 @@ export function wrapSkeletonAsHumanoidHost(
   }
   const humanoid = new VRMHumanoid(humanBones as never, { autoUpdateHumanBones: true });
   root.add(humanoid.normalizedHumanBonesRoot);
+
+  root.position.copy(savedPos);
+  root.quaternion.copy(savedQuat);
+  root.scale.copy(savedScale);
+  root.updateMatrixWorld(true);
+
   return {
     humanoid,
     scene: root,
-    update: () => humanoid.update(),
+    update: () => {
+      humanoid.update();
+      root.updateMatrixWorld(true);
+    },
   };
 }
 

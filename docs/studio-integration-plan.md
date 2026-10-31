@@ -188,3 +188,49 @@ Le test de bout en bout [`tests/test_herytstory_full_site.mjs`](../tests/test_he
 - **Emma en tailleur (`solveCase32EmmaGamingFrame`) aux coordonnées monde réelles de `herytstory-house-1` (`[1301.75, 0.24, 2666.25]`)** : `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`.
 - **Ancres de navigation rue/trottoir (`navigationAnchors`)** : relient `herytstory-house-1` (côté Sud) et `shared-reception` (côté Nord, tourné de `180°`) aux trottoirs et à la chaussée privée `laneZ = 2686`.
 - Rendu visuel généré dans `.local/generalization/herytstory_site_verification.png`.
+
+---
+
+## 8. Contrôleur Biomécanique de Naturalité des Membres (`enforceAnatomicalPostureNaturalness`)
+
+Le module [`frontend/src/anatomicalPostureGuard.ts`](../frontend/src/anatomicalPostureGuard.ts) inspecte et corrige automatiquement tous les segments corporels (Polyfork 31 os et VRM 0.x/1.0) à chaque frame :
+1. **Décomposition Swing-Twist préservant la position de l'enfant (`0.000 mm` de dérive)** :
+   Pour tout os (`UpperArm`, `LowerArm`, `UpperLeg`, `LowerLeg`) d'axe enfant unitaire $a$ et rotation locale $q$ :
+   $$q_{\text{swing}} = \text{setFromUnitVectors}(a, q \cdot a), \quad q_{\text{twist}} = q_{\text{swing}}^{-1} \cdot q$$
+   La composante axiale $q_{\text{twist}}$ est bornée aux limites anatomiques humaines (`[-52°, +52°]` sur `UpperArm`, `[-72°, +72°]` sur `LowerArm`, `[-32°, +32°]` sur `UpperLeg`, `[-25°, +25°]` sur `LowerLeg`) en restaurant le quaternion monde de l'avant-bras après correction du bras supérieur.
+2. **Garde-fou du plan de pliage du coude (`correctUnnaturalElbowPlane`)** :
+   Empêche les coudes « aile de poulet » ou rentrés dans le buste en faisant pivoter le triangle `(UpperArm, LowerArm)` autour de la corde `Épaule -> Poignet` vers le pôle anatomique bas-extérieur (`0.000 mm` de déplacement du poignet).
+3. **Cône de flexion/déviation du poignet (`clampWristBrokenAngleAndTwist`)** :
+   Impose un angle maximal de `60°` entre l'axe de l'avant-bras (`Elbow -> Wrist`) et l'axe distal de la paume.
+
+---
+
+## 9. Étape 1 — Enchaînement continu « Rue / Trottoir $\to$ Porte $\to$ Pièce $\to$ Meuble $\to$ Interaction »
+
+Dans [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts) :
+- **`buildStudioRouteToSurface(catalog, surfaceAnchor, options)`** : construit automatiquement la polyligne continue reliant les `navigationAnchors` extérieurs (`lane` $\to$ `sidewalk` $\to$ `walkway` $\to$ `entrance`) au seuil intérieur de la porte d'entrée (`+1.25 m`) puis au point d'interaction devant le meuble (`surfaceAnchor` ou chaise `sit` associée).
+- **`applyStudioWalkingGait(sessionOrAvatar, phaseRad, options)`** : cycle de marche bipède analytique (IK 2-segments des jambes avec levé de pied, flexion du genou, oscillation verticale du bassin, balancement contralatéral des bras et garde-fou biomécanique).
+- **`solveStudioNavigationAndInteractionFrame(req)`** : résout sur une timeline unique les 3 phases `"walking_from_street"` $\to$ `"settling_at_surface"` $\to$ `"interacting"` (`0.0..2.0 mm` d'erreur de contact, `isNatural: true` sur Polyfork et VRM).
+
+---
+
+## 10. Étape 2 — Posture allongée (`sleep` sur les lits) & Échange bilatéral au comptoir
+
+Dans [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts) :
+- **`applyStudioPosture(session, "sleep")` & `placeOnStudioPostureAnchor(sessionOrAvatar, postureAnchor)`** : place automatiquement un personnage Polyfork ou VRM sur n'importe quelle ancre de lit (`double-bed`, `single-bed`, `hospital-bed`, `action: "sleep"`), oriente le bassin et le buste à l'horizontale sur le matelas (`hipsY = 0.67 m`, `headY = 0.69..0.72 m`), incline légèrement la tête sur l'oreiller et repose les deux bras le long du corps.
+- **`placeAndSolveCounterHandover(req)`** : positionne automatiquement le Donneur (`Donor`) et le Receveur (`Receiver`) face à face de part et d'autre d'un comptoir ou îlot (`kitchen-island-47f4c8`, `reception-desk-3d6913`, `servery-counter-3afbb9`) et résout le passage d'objet (`solveHandover`, autorité unique `avatar_a` $\to$ `avatar_b`, `0.8..1.1 mm` d'erreur au moment du transfert).
+
+---
+
+## 11. Étape 3 — Pont d'intégration directe pour `slop-newyork` (`applyKimodoInteractionToSlopRuntime`)
+
+Le module [`frontend/src/slopNewYorkRuntimeBridge.ts`](../frontend/src/slopNewYorkRuntimeBridge.ts) (exporté dans [`frontend/dist-lib/kimodo-interaction.js`](../frontend/dist-lib/kimodo-interaction.js)) fournit la fonction clé en main `applyKimodoInteractionToSlopRuntime(runtime, state)` directement compatible avec `FilmRuntime.evaluateFrame(frame)` de `~/Musique/slop-newyork/studio/runtime/main.mjs` :
+
+```js
+import { applyKimodoInteractionToSlopRuntime } from "./kimodo-interaction.mjs";
+
+// Dans FilmRuntime.evaluateFrame(frame) (remplace applyPose + attachProps) :
+const bridgeReport = applyKimodoInteractionToSlopRuntime(this, state);
+```
+
+Vérifié de bout en bout par [`tests/test_studio_steps_1_2_3_end_to_end.mjs`](../tests/test_studio_steps_1_2_3_end_to_end.mjs) sur les 3 scènes de `resolve32.mjs` (`SCENE_01` Sarah `0.0 mm`, `SCENE_02` Léo `4.6 mm`, `SCENE_03` Emma `0.0 mm`, toutes `< 25 mm` et `isNatural: true`).

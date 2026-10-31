@@ -263,6 +263,8 @@ export { MIXAMO_TO_VRM, wrapSkeletonAsHumanoidHost } from "./rigAdapter";
 export type { HumanoidHost } from "./rigAdapter";
 export {
   applyStudioPosture,
+  applyStudioWalkingGait,
+  buildStudioRouteToSurface,
   CASE32_ENTRY_HELD_TIMING_WINDOW,
   createSlopControllerProp,
   createSlopHeadsetProp,
@@ -271,7 +273,9 @@ export {
   createSlopMouseProp,
   createSlopSmartphoneProp,
   extractStudioSetAnchors,
+  placeAndSolveCounterHandover,
   placeAndSolveOnStudioSurface,
+  placeOnStudioPostureAnchor,
   SLOP_CONTROLLER_PROFILE,
   SLOP_KEYBOARD_PROFILE,
   SLOP_MOUSE_PROFILE,
@@ -279,6 +283,7 @@ export {
   solveCase32EmmaGamingFrame,
   solveCase32LeoDeskFrame,
   solveCase32PhoneFrame,
+  solveStudioNavigationAndInteractionFrame,
   STUDIO_SURFACE_ASSETS,
 } from "./slopStudioAdapter";
 export type {
@@ -286,12 +291,26 @@ export type {
   Case32LeoFrameResult,
   Case32LeoProps,
   Case32PhoneSolveOptions,
+  PlaceAndSolveCounterHandoverRequest,
+  PlaceAndSolveCounterHandoverResult,
   PlaceAndSolveOnSurfaceRequest,
   PlaceAndSolveOnSurfaceResult,
+  StudioNavigationAndInteractionRequest,
+  StudioNavigationAndInteractionResult,
+  StudioNavigationRoute,
   StudioPostureKind,
   StudioSetAnchorCatalog,
   StudioSurfaceAnchor,
 } from "./slopStudioAdapter";
+export { applyKimodoInteractionToSlopRuntime } from "./slopNewYorkRuntimeBridge";
+export type {
+  SlopFilmRuntimeLike,
+  SlopRuntimeActorEntry,
+  SlopRuntimeActorState,
+  SlopRuntimeBridgeFrameReport,
+  SlopRuntimeFrameState,
+  SlopRuntimePropEntry,
+} from "./slopNewYorkRuntimeBridge";
 export type { InteractableObjectProfile, InteractionActionId } from "./interactableObjectProfile";
 export type { AvatarInteractionProfile } from "./avatarInteractionProfile";
 export type { FsmTimingWindow } from "./interactionStateMachine";

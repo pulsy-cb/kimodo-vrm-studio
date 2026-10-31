@@ -290,6 +290,8 @@ export type V2InteractionModeId =
   | "studio_case32_scene2_leo"
   | "studio_case32_scene3_emma"
   | "studio_herytstory_surfaces"
+  | "studio_walk_street_to_surface"
+  | "studio_sleep_and_counter_handover"
   | "v2_phone_call_ear"
   | "v2_phone_text_view"
   | "v2_phone_film_camera"

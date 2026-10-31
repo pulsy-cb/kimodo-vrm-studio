@@ -17,10 +17,14 @@ import {
   createSlopKeyboardProp,
   createSlopMouseProp,
   createSlopHeadsetProp,
+  placeAndSolveCounterHandover,
+  placeAndSolveOnStudioSurface,
+  placeOnStudioPostureAnchor,
   solveCase32PhoneFrame,
   solveCase32LeoDeskFrame,
   solveCase32EmmaGamingFrame,
-  placeAndSolveOnStudioSurface,
+  solveStudioNavigationAndInteractionFrame,
+  type StudioSetAnchorCatalog,
   type StudioSurfaceAnchor,
 } from "./slopStudioAdapter";
 import type { V2InteractionModeId } from "./interactionController";
@@ -30,14 +34,18 @@ export type StudioShowcaseMode =
   | "studio_case32_scene1_sarah"
   | "studio_case32_scene2_leo"
   | "studio_case32_scene3_emma"
-  | "studio_herytstory_surfaces";
+  | "studio_herytstory_surfaces"
+  | "studio_walk_street_to_surface"
+  | "studio_sleep_and_counter_handover";
 
 export function isStudioShowcaseMode(mode: V2InteractionModeId): mode is StudioShowcaseMode {
   return (
     mode === "studio_case32_scene1_sarah" ||
     mode === "studio_case32_scene2_leo" ||
     mode === "studio_case32_scene3_emma" ||
-    mode === "studio_herytstory_surfaces"
+    mode === "studio_herytstory_surfaces" ||
+    mode === "studio_walk_street_to_surface" ||
+    mode === "studio_sleep_and_counter_handover"
   );
 }
 
@@ -58,6 +66,8 @@ export class StudioLiveShowcaseController {
   private readonly scene2Group = new THREE.Group();
   private readonly scene3Group = new THREE.Group();
   private readonly herytstoryGroup = new THREE.Group();
+  private readonly walkGroup = new THREE.Group();
+  private readonly sleepHandoverGroup = new THREE.Group();
 
   // Scene 1 props
   private readonly phonePoly1 = createSlopSmartphoneProp();
@@ -80,6 +90,16 @@ export class StudioLiveShowcaseController {
   // Herytstory props
   private readonly herytPropPoly = createSlopSmartphoneProp();
   private readonly herytPropVrm = createSlopSmartphoneProp();
+
+  // Walk (Step 1) props
+  private readonly walkPhonePoly = createSlopSmartphoneProp();
+  private readonly walkPhoneVrm = createSlopSmartphoneProp();
+
+  // Counter handover (Step 2) sheet prop
+  private readonly handoverSheet = new THREE.Mesh(
+    new THREE.BoxGeometry(0.21, 0.004, 0.297),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }),
+  );
 
   private readonly herytReceptionSurface: StudioSurfaceAnchor = {
     id: "shared-reception-surface-counter-0",
@@ -163,6 +183,34 @@ export class StudioLiveShowcaseController {
     sofaSeat.position.set(0.62, 0.43 * 0.5, -0.05);
     this.herytstoryGroup.add(counterMesh, coffeeMesh, sofaSeat, this.herytPropPoly, this.herytPropVrm);
     this.group.add(this.herytstoryGroup);
+
+    // Step 1 (Walk Street -> Door -> Table -> Object) meshes
+    const walkTablePoly = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.44, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.65 }),
+    );
+    walkTablePoly.position.set(-0.62, 0.22, -0.42);
+    const walkTableVrm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.44, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.65 }),
+    );
+    walkTableVrm.position.set(0.62, 0.22, -0.42);
+    this.walkGroup.add(walkTablePoly, walkTableVrm, this.walkPhonePoly, this.walkPhoneVrm);
+    this.group.add(this.walkGroup);
+
+    // Step 2 (Sleep Bed + Counter Handover) meshes
+    const bedFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.48, 1.95),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
+    );
+    bedFrame.position.set(-1.35, 0.24, 0.0);
+    const islandCounter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.88, 0.62),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 }),
+    );
+    islandCounter.position.set(0.35, 0.44, 0.0);
+    this.sleepHandoverGroup.add(bedFrame, islandCounter, this.handoverSheet);
+    this.group.add(this.sleepHandoverGroup);
   }
 
   public hideAll(): void {
@@ -216,6 +264,8 @@ export class StudioLiveShowcaseController {
     this.scene2Group.visible = mode === "studio_case32_scene2_leo";
     this.scene3Group.visible = mode === "studio_case32_scene3_emma";
     this.herytstoryGroup.visible = mode === "studio_herytstory_surfaces";
+    this.walkGroup.visible = mode === "studio_walk_street_to_surface";
+    this.sleepHandoverGroup.visible = mode === "studio_sleep_and_counter_handover";
 
     // Hide all cached Polyfork roots first; enable only the active one
     for (const entry of this.polyforkCache.values()) {
@@ -297,6 +347,96 @@ export class StudioLiveShowcaseController {
       leftHandDistM = resVrm.secondaryHand?.anchorPosErrorM ?? 0;
       rightHandDistM = resVrm.primaryHand?.anchorPosErrorM ?? 0;
       activeSummary = `Case32 Scene3 (Emma Crossleg: play_two_hands · frame=${f32})`;
+    } else if (mode === "studio_walk_street_to_surface") {
+      const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
+      const fTimeline = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 240);
+      const makeNavCatalog = (x: number): { catalog: StudioSetAnchorCatalog; surf: StudioSurfaceAnchor } => {
+        const surf: StudioSurfaceAnchor = {
+          id: `walk-surf-${x}`,
+          assetId: "coffee-table-acc698",
+          kind: "coffee_table",
+          roomName: "Salon",
+          surfacePosition: [x, 0.44, -0.42],
+          surfaceSpanM: [0.85, 0.48],
+          actorPosition: [x, 0.0, 0.14],
+          actorHeading: Math.PI,
+        };
+        const catalog: StudioSetAnchorCatalog = {
+          setId: "rennrat-house-1",
+          postureAnchors: [],
+          surfaceAnchors: [surf],
+          navigationAnchors: [
+            { id: "sidewalk", kind: "sidewalk", position: [x, 0, 2.4], heading: Math.PI },
+            { id: "walkway", kind: "walkway", position: [x, 0, 1.4], heading: Math.PI },
+            { id: "entrance", kind: "entrance", position: [x, 0, 0.7], heading: Math.PI },
+          ],
+        };
+        return { catalog, surf };
+      };
+      if (sarah) {
+        sarah.root.visible = true;
+        const navPoly = makeNavCatalog(-0.62);
+        solveStudioNavigationAndInteractionFrame({
+          sessionOrAvatar: sarah.session,
+          catalog: navPoly.catalog,
+          surfaceAnchor: navPoly.surf,
+          objectMesh: this.walkPhonePoly,
+          profile: "slop_smartphone",
+          action: "call_ear",
+          frame: fTimeline,
+          walkFrames: 85,
+          transitionFrames: 18,
+        });
+      }
+      const navVrm = makeNavCatalog(0.62);
+      const resVrm = solveStudioNavigationAndInteractionFrame({
+        sessionOrAvatar: vrmSession,
+        catalog: navVrm.catalog,
+        surfaceAnchor: navVrm.surf,
+        objectMesh: this.walkPhoneVrm,
+        profile: "slop_smartphone",
+        action: "call_ear",
+        frame: fTimeline,
+        walkFrames: 85,
+        transitionFrames: 18,
+      });
+      rightHandDistM = resVrm.interaction?.primaryHand?.anchorPosErrorM ?? 0;
+      activeSummary = `Étape 1 Navigation (${resVrm.phase} · Posture=${resVrm.appliedPosture} · dist=${resVrm.distanceTraveledM.toFixed(2)}m)`;
+    } else if (mode === "studio_sleep_and_counter_handover") {
+      const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
+      const owner = this.ensurePolyforkLoaded("/models/polyfork/owner.glb", "owner_polyfork");
+      const fHandover = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 180);
+      if (sarah) {
+        sarah.root.visible = true;
+        placeOnStudioPostureAnchor(sarah.session, {
+          id: "bed-sleep-showcase",
+          action: "sleep",
+          position: [-1.35, 0.50, 0.0],
+          heading: 0,
+        });
+      }
+      if (owner) {
+        owner.root.visible = true;
+        const ho = placeAndSolveCounterHandover({
+          donorSessionOrAvatar: owner.session,
+          receiverSessionOrAvatar: vrmSession,
+          surfaceAnchor: {
+            id: "counter-handover-showcase",
+            assetId: "kitchen-island-47f4c8",
+            kind: "counter",
+            roomName: "Cuisine ouverte",
+            surfacePosition: [0.35, 0.88, 0.0],
+            surfaceSpanM: [0.95, 0.62],
+            actorPosition: [0.35, 0.0, 0.45],
+            actorHeading: Math.PI,
+          },
+          objectMesh: this.handoverSheet,
+          profile: "sheet",
+          frame: fHandover,
+        });
+        rightHandDistM = ho.handover.secondaryHand?.anchorPosErrorM ?? 0;
+        activeSummary = `Étape 2 Lit (Sleep) + Comptoir Handover (owner=${ho.handover.owner} · state=${ho.handover.state})`;
+      }
     } else {
       const owner = this.ensurePolyforkLoaded("/models/polyfork/owner.glb", "owner_polyfork");
       const items: Array<{ profile: string; action: InteractionActionId }> = [

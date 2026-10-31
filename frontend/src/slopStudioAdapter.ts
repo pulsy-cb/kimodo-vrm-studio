@@ -37,6 +37,7 @@ import {
   type HandSide,
   type InteractionResult,
   InteractionSession,
+  solveHandover,
   STANDARD_TIMING_WINDOW,
 } from "./interactionApi";
 import type { FsmTimingWindow } from "./interactionStateMachine";
@@ -466,10 +467,10 @@ export function createSlopMonitorProp(): THREE.Group {
 }
 
 // ============================================================================
-// 2. LOWER-BODY & POSTURE SOLVER FOR POLYFORK & VRM ("standing" | "seated" | "crossleg")
+// 2. LOWER-BODY, POSTURE & GAIT SOLVER FOR POLYFORK & VRM ("standing" | "seated" | "crossleg" | "sleep")
 // ============================================================================
 
-export type StudioPostureKind = "standing" | "seated" | "crossleg";
+export type StudioPostureKind = "standing" | "seated" | "crossleg" | "sleep";
 
 function solveTwoBoneNormalizedLeg(
   session: InteractionSession,
@@ -535,13 +536,15 @@ function solveTwoBoneNormalizedLeg(
 }
 
 /**
- * Apply `"standing"`, `"seated"` (chair/desk), or `"crossleg"` (floor/rug) posture to EITHER a Polyfork rig OR a VRM avatar.
+ * Apply `"standing"`, `"seated"` (chair/desk), `"crossleg"` (floor/rug), or `"sleep"` (bed/mattress) posture
+ * to EITHER a Polyfork rig OR a VRM avatar.
  */
 export function applyStudioPosture(
   session: InteractionSession,
   posture: StudioPostureKind,
   options: {
     seatSurfaceYM?: number;
+    mattressSurfaceYM?: number;
     headEulerRad?: [number, number, number];
     torsoEulerRad?: [number, number, number];
   } = {},
@@ -556,6 +559,81 @@ export function applyStudioPosture(
   const groundY = rootWorldPos.y;
   const frame = getAvatarFrameWorld(session.vrm);
   const hipsWorldNow = hips.getWorldPosition(new THREE.Vector3());
+
+  if (posture === "sleep") {
+    const mattressY = options.mattressSurfaceYM ?? options.seatSurfaceYM ?? groundY + 0.56;
+    const desiredHipsWorld = rootWorldPos
+      .clone()
+      .addScaledVector(frame.forward, -0.04);
+    desiredHipsWorld.y = mattressY + 0.11;
+    if (hips.parent) {
+      hips.parent.updateMatrixWorld(true);
+      hips.position.copy(hips.parent.worldToLocal(desiredHipsWorld.clone()));
+    } else {
+      hips.position.y += desiredHipsWorld.y - hipsWorldNow.y;
+    }
+
+    // Rotate the pelvis from vertical (`+Y`) to supine along `-frame.forward` (head toward headboard, face toward `+Y` ceiling)
+    const qHipsWorld = hips.getWorldQuaternion(new THREE.Quaternion());
+    const desiredTorsoAxis = frame.forward
+      .clone()
+      .negate()
+      .addScaledVector(new THREE.Vector3(0, 1, 0), 0.10)
+      .normalize();
+    const qSupine = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), desiredTorsoAxis);
+    const qHipsTarget = qSupine.multiply(qHipsWorld).normalize();
+    worldToLocalQuaternion(hips, qHipsTarget, hips.quaternion);
+    session.host.scene.updateMatrixWorld(true);
+
+    // Slightly prop the head on the pillow (`+0.20 rad` forward pitch toward the chest)
+    if (head) {
+      const qHeadWorld = head.getWorldQuaternion(new THREE.Quaternion());
+      const qPillowTilt = new THREE.Quaternion().setFromAxisAngle(frame.right, -0.18);
+      worldToLocalQuaternion(head, qPillowTilt.multiply(qHeadWorld).normalize(), head.quaternion);
+      head.updateMatrixWorld(true);
+    }
+
+    // Rest both arms naturally alongside the torso on the mattress
+    for (const [pfx, sign] of [
+      ["left", -1],
+      ["right", 1],
+    ] as const) {
+      const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+      const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+      const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+      if (!uArm || !lArm || !hand) continue;
+      const pSh = uArm.getWorldPosition(new THREE.Vector3());
+      const pEl = lArm.getWorldPosition(new THREE.Vector3());
+      const curUpperDir = pEl.clone().sub(pSh).normalize();
+      const desUpperDir = frame.forward
+        .clone()
+        .multiplyScalar(0.94)
+        .addScaledVector(frame.right, sign * 0.24)
+        .addScaledVector(new THREE.Vector3(0, 1, 0), -0.14)
+        .normalize();
+      const qUWorld = uArm.getWorldQuaternion(new THREE.Quaternion());
+      const qUNew = new THREE.Quaternion().setFromUnitVectors(curUpperDir, desUpperDir).multiply(qUWorld).normalize();
+      worldToLocalQuaternion(uArm, qUNew, uArm.quaternion);
+      uArm.updateMatrixWorld(true);
+
+      const pElNow = lArm.getWorldPosition(new THREE.Vector3());
+      const pWrNow = hand.getWorldPosition(new THREE.Vector3());
+      const curLowerDir = pWrNow.clone().sub(pElNow).normalize();
+      const desLowerDir = frame.forward
+        .clone()
+        .multiplyScalar(0.88)
+        .addScaledVector(frame.right, -sign * 0.22)
+        .addScaledVector(new THREE.Vector3(0, 1, 0), 0.12)
+        .normalize();
+      const qLWorld = lArm.getWorldQuaternion(new THREE.Quaternion());
+      const qLNew = new THREE.Quaternion().setFromUnitVectors(curLowerDir, desLowerDir).multiply(qLWorld).normalize();
+      worldToLocalQuaternion(lArm, qLNew, lArm.quaternion);
+      lArm.updateMatrixWorld(true);
+    }
+
+    session.host.update(0);
+    return;
+  }
 
   if (posture === "Seated" as never || posture === "seated") {
     const seatY = options.seatSurfaceYM ?? groundY + 0.46;
@@ -664,6 +742,154 @@ export function applyStudioPosture(
   }
 
   session.host.update(0);
+}
+
+/**
+ * Apply an analytical bipedal walking gait cycle (`phaseRad`) with foot clearance, knee flexion,
+ * pelvis bob, contra-lateral arm swing, and biomechanical naturalness clamping.
+ */
+export function applyStudioWalkingGait(
+  sessionOrAvatar: InteractionSession | AvatarInput,
+  phaseRad: number,
+  options: {
+    strideScale?: number;
+  } = {},
+): InteractionSession {
+  const session =
+    sessionOrAvatar instanceof InteractionSession
+      ? sessionOrAvatar
+      : new InteractionSession(sessionOrAvatar);
+  const strideScale = THREE.MathUtils.clamp(options.strideScale ?? 1.0, 0, 1.25);
+
+  session.resetPose();
+  session.host.scene.updateMatrixWorld(true);
+
+  const hips = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const rootWorldPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const groundY = rootWorldPos.y;
+  const frame = getAvatarFrameWorld(session.vrm);
+
+  if (hips) {
+    const bobY = Math.abs(Math.sin(phaseRad)) * 0.022 * strideScale;
+    hips.position.y += bobY;
+    session.host.scene.updateMatrixWorld(true);
+  }
+  if (spine) {
+    const yawTwist = Math.sin(phaseRad) * 0.055 * strideScale;
+    spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03 * strideScale, yawTwist, 0)));
+    spine.updateMatrixWorld(true);
+  }
+
+  const soleY = groundY + Math.max(0.06, session.profile.data.bodySurfaceOffsets.soleThicknessM);
+  for (const [side, sign, legPhase] of [
+    ["left", -1, phaseRad],
+    ["right", 1, phaseRad + Math.PI],
+  ] as const) {
+    const stepForward = Math.sin(legPhase) * 0.25 * strideScale;
+    const footLift = Math.max(0, Math.cos(legPhase)) * 0.075 * strideScale;
+    const footTarget = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, sign * 0.11)
+      .addScaledVector(frame.forward, stepForward);
+    footTarget.y = soleY + footLift;
+
+    const kneePole = rootWorldPos
+      .clone()
+      .addScaledVector(frame.right, sign * 0.12)
+      .addScaledVector(frame.forward, stepForward + 0.38);
+    kneePole.y = groundY + 0.48 + footLift;
+
+    solveTwoBoneNormalizedLeg(session, side, footTarget, kneePole, frame.forward);
+  }
+
+  // Contra-lateral arm swing
+  for (const [pfx, sign, armPhase] of [
+    ["left", -1, phaseRad + Math.PI],
+    ["right", 1, phaseRad],
+  ] as const) {
+    const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+    const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+    const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+    if (!uArm || !lArm || !hand) continue;
+
+    const swingFwd = Math.sin(armPhase) * 0.28 * strideScale;
+    const pSh = uArm.getWorldPosition(new THREE.Vector3());
+    const pEl = lArm.getWorldPosition(new THREE.Vector3());
+    const curUpperDir = pEl.clone().sub(pSh).normalize();
+    const desUpperDir = frame.right
+      .clone()
+      .multiplyScalar(sign * 0.19)
+      .addScaledVector(frame.up, -0.95)
+      .addScaledVector(frame.forward, swingFwd)
+      .normalize();
+    const qUWorld = uArm.getWorldQuaternion(new THREE.Quaternion());
+    const qUNew = new THREE.Quaternion().setFromUnitVectors(curUpperDir, desUpperDir).multiply(qUWorld).normalize();
+    worldToLocalQuaternion(uArm, qUNew, uArm.quaternion);
+    uArm.updateMatrixWorld(true);
+
+    const pElNow = lArm.getWorldPosition(new THREE.Vector3());
+    const pWrNow = hand.getWorldPosition(new THREE.Vector3());
+    const curLowerDir = pWrNow.clone().sub(pElNow).normalize();
+    const elbowFlexFwd = Math.max(0.18, swingFwd + 0.32 * strideScale);
+    const desLowerDir = frame.right
+      .clone()
+      .multiplyScalar(sign * 0.08)
+      .addScaledVector(frame.up, -0.88)
+      .addScaledVector(frame.forward, elbowFlexFwd)
+      .normalize();
+    const qLWorld = lArm.getWorldQuaternion(new THREE.Quaternion());
+    const qLNew = new THREE.Quaternion().setFromUnitVectors(curLowerDir, desLowerDir).multiply(qLWorld).normalize();
+    worldToLocalQuaternion(lArm, qLNew, lArm.quaternion);
+    lArm.updateMatrixWorld(true);
+  }
+
+  session.host.update(0);
+  session.host.scene.updateMatrixWorld(true);
+  enforceAnatomicalPostureNaturalness(session.vrm);
+  return session;
+}
+
+/**
+ * Place an avatar (Polyfork or VRM) directly onto a `sit` or `sleep` posture anchor from `extractStudioSetAnchors(set).postureAnchors`.
+ */
+export function placeOnStudioPostureAnchor(
+  sessionOrAvatar: InteractionSession | AvatarInput,
+  postureAnchor: StudioSetAnchorCatalog["postureAnchors"][number],
+  options: {
+    groundY?: number;
+  } = {},
+): {
+  session: InteractionSession;
+  appliedPosture: StudioPostureKind;
+  actorWorldPosition: THREE.Vector3;
+  actorHeadingRad: number;
+} {
+  const session =
+    sessionOrAvatar instanceof InteractionSession
+      ? sessionOrAvatar
+      : new InteractionSession(sessionOrAvatar);
+  const groundY = options.groundY ?? 0;
+  const actorPos = new THREE.Vector3(postureAnchor.position[0], groundY, postureAnchor.position[2]);
+  const appliedPosture: StudioPostureKind = postureAnchor.action === "sleep" ? "sleep" : "seated";
+
+  session.resetPose();
+  session.host.scene.position.copy(actorPos);
+  session.host.scene.rotation.set(0, postureAnchor.heading, 0);
+  session.host.scene.updateMatrixWorld(true);
+
+  applyStudioPosture(session, appliedPosture, {
+    seatSurfaceYM: postureAnchor.position[1],
+    mattressSurfaceYM: postureAnchor.position[1],
+  });
+  enforceAnatomicalPostureNaturalness(session.vrm);
+
+  return {
+    session,
+    appliedPosture,
+    actorWorldPosition: actorPos,
+    actorHeadingRad: postureAnchor.heading,
+  };
 }
 
 // ============================================================================
@@ -962,6 +1188,448 @@ export function placeAndSolveOnStudioSurface(req: PlaceAndSolveOnSurfaceRequest)
     objectRestWorldPosition: restPosition,
     objectRestWorldQuaternion: restQuaternion,
     interaction,
+  };
+}
+
+export interface StudioNavigationRoute {
+  setId: string;
+  targetSurfaceId: string;
+  waypoints: THREE.Vector3[];
+  cumulativeLengthsM: number[];
+  totalLengthM: number;
+  finalActorPosition: THREE.Vector3;
+  finalActorHeadingRad: number;
+  finalPosture: StudioPostureKind;
+  seatSurfaceYM: number;
+}
+
+/**
+ * Build a continuous navigation route from a street/sidewalk anchor (`sidewalk` -> `walkway` -> `entrance` -> interior -> `surfaceAnchor`)
+ * so an avatar can walk from outside the house right up to any interior furniture surface.
+ */
+export function buildStudioRouteToSurface(
+  catalog: StudioSetAnchorCatalog,
+  surfaceAnchor: StudioSurfaceAnchor,
+  options: {
+    startKind?: "lane" | "sidewalk" | "walkway" | "entrance";
+    autoPosture?: boolean;
+  } = {},
+): StudioNavigationRoute {
+  const startKind = options.startKind ?? "sidewalk";
+  const order: Array<"lane" | "sidewalk" | "walkway" | "entrance"> = ["lane", "sidewalk", "walkway", "entrance"];
+  const startIdx = Math.max(0, order.indexOf(startKind));
+
+  const surfPos = new THREE.Vector3(...surfaceAnchor.surfacePosition);
+  const groundY = surfaceAnchor.actorPosition[1];
+  const surfaceHeightAboveFloor = surfPos.y - groundY;
+
+  const nearbySeat =
+    surfaceHeightAboveFloor <= 0.85
+      ? catalog.postureAnchors.find((a) => {
+          if (a.action !== "sit") return false;
+          const dx = a.position[0] - surfPos.x;
+          const dz = a.position[2] - surfPos.z;
+          return Math.hypot(dx, dz) <= 1.18;
+        })
+      : undefined;
+
+  const finalActorPosition = new THREE.Vector3(...surfaceAnchor.actorPosition);
+  let finalActorHeadingRad = surfaceAnchor.actorHeading;
+  let finalPosture: StudioPostureKind = "standing";
+  let seatSurfaceYM = groundY + 0.46;
+
+  if (options.autoPosture !== false) {
+    if (nearbySeat) {
+      const seatOffset = new THREE.Vector3(nearbySeat.position[0] - surfPos.x, 0, nearbySeat.position[2] - surfPos.z);
+      const seatDist = seatOffset.length();
+      if (seatDist > 0.60) {
+        seatOffset.multiplyScalar(0.60 / seatDist);
+      }
+      finalActorPosition.set(surfPos.x + seatOffset.x, groundY, surfPos.z + seatOffset.z);
+      finalActorHeadingRad = Math.atan2(surfPos.x - finalActorPosition.x, surfPos.z - finalActorPosition.z);
+      finalPosture = "seated";
+      seatSurfaceYM = nearbySeat.position[1];
+    } else if (
+      surfaceAnchor.kind === "coffee_table" ||
+      surfaceAnchor.kind === "media_unit" ||
+      surfaceHeightAboveFloor < 0.62
+    ) {
+      finalPosture = "seated";
+      seatSurfaceYM = groundY + 0.44;
+    }
+  }
+
+  const waypoints: THREE.Vector3[] = [];
+  for (let i = startIdx; i < order.length; i++) {
+    const kind = order[i];
+    const nav = catalog.navigationAnchors.find((n) => n.kind === kind);
+    if (nav) {
+      waypoints.push(new THREE.Vector3(nav.position[0], groundY, nav.position[2]));
+    }
+  }
+
+  // Add an interior foyer waypoint 1.25m inside the entrance door before heading to the furniture surface
+  const entranceNav = catalog.navigationAnchors.find((n) => n.kind === "entrance");
+  const walkwayNav = catalog.navigationAnchors.find((n) => n.kind === "walkway");
+  if (entranceNav && walkwayNav) {
+    const inDir = new THREE.Vector3(
+      entranceNav.position[0] - walkwayNav.position[0],
+      0,
+      entranceNav.position[2] - walkwayNav.position[2],
+    );
+    if (inDir.lengthSq() > 1e-6) {
+      inDir.normalize();
+      waypoints.push(
+        new THREE.Vector3(
+          entranceNav.position[0] + inDir.x * 1.25,
+          groundY,
+          entranceNav.position[2] + inDir.z * 1.25,
+        ),
+      );
+    }
+  }
+
+  waypoints.push(finalActorPosition.clone());
+
+  // Deduplicate near-identical consecutive points
+  const filtered: THREE.Vector3[] = [];
+  for (const pt of waypoints) {
+    if (filtered.length === 0 || filtered[filtered.length - 1].distanceTo(pt) > 0.05) {
+      filtered.push(pt);
+    }
+  }
+  if (filtered.length === 1) {
+    filtered.unshift(finalActorPosition.clone().add(new THREE.Vector3(0, 0, 2.0)));
+  }
+
+  const cumulativeLengthsM: number[] = [0];
+  let totalLengthM = 0;
+  for (let i = 1; i < filtered.length; i++) {
+    totalLengthM += filtered[i - 1].distanceTo(filtered[i]);
+    cumulativeLengthsM.push(totalLengthM);
+  }
+
+  return {
+    setId: catalog.setId,
+    targetSurfaceId: surfaceAnchor.id,
+    waypoints: filtered,
+    cumulativeLengthsM,
+    totalLengthM,
+    finalActorPosition,
+    finalActorHeadingRad,
+    finalPosture,
+    seatSurfaceYM,
+  };
+}
+
+function sampleStudioNavigationRoute(
+  route: StudioNavigationRoute,
+  distanceM: number,
+): { position: THREE.Vector3; headingRad: number } {
+  const clamped = THREE.MathUtils.clamp(distanceM, 0, route.totalLengthM);
+  const pts = route.waypoints;
+  const lens = route.cumulativeLengthsM;
+  for (let i = 1; i < pts.length; i++) {
+    if (clamped <= lens[i] || i === pts.length - 1) {
+      const segStart = lens[i - 1];
+      const segLen = Math.max(1e-6, lens[i] - segStart);
+      const t = THREE.MathUtils.clamp((clamped - segStart) / segLen, 0, 1);
+      const position = pts[i - 1].clone().lerp(pts[i], t);
+      const dir = pts[i].clone().sub(pts[i - 1]);
+      const headingRad = dir.lengthSq() > 1e-8 ? Math.atan2(dir.x, dir.z) : route.finalActorHeadingRad;
+      return { position, headingRad };
+    }
+  }
+  return {
+    position: route.finalActorPosition.clone(),
+    headingRad: route.finalActorHeadingRad,
+  };
+}
+
+export interface StudioNavigationAndInteractionRequest {
+  sessionOrAvatar: InteractionSession | AvatarInput;
+  catalog: StudioSetAnchorCatalog;
+  surfaceAnchor: StudioSurfaceAnchor;
+  objectMesh: THREE.Object3D;
+  profile: InteractableObjectProfile | string;
+  action: InteractionActionId;
+  frame: number;
+  startKind?: "lane" | "sidewalk" | "walkway" | "entrance";
+  walkFrames?: number;
+  transitionFrames?: number;
+  timing?: FsmTimingWindow;
+  hand?: HandSide;
+  autoPosture?: boolean;
+}
+
+export interface StudioNavigationAndInteractionResult {
+  session: InteractionSession;
+  route: StudioNavigationRoute;
+  phase: "walking_from_street" | "settling_at_surface" | "interacting";
+  appliedPosture: StudioPostureKind;
+  actorWorldPosition: THREE.Vector3;
+  actorHeadingRad: number;
+  distanceTraveledM: number;
+  interaction: InteractionResult | null;
+}
+
+/**
+ * Solve a complete continuous sequence:
+ * 1. `"walking_from_street"`: Avatar walks from the sidewalk/walkway through the front door up to `surfaceAnchor` with bipedal walking gait.
+ * 2. `"settling_at_surface"`: Avatar aligns with the furniture surface and transitions to `seated` or `standing`.
+ * 3. `"interacting"`: Avatar reaches for the object on `surfaceAnchor`, grasps/uses it, and places it back.
+ */
+export function solveStudioNavigationAndInteractionFrame(
+  req: StudioNavigationAndInteractionRequest,
+): StudioNavigationAndInteractionResult {
+  const session =
+    req.sessionOrAvatar instanceof InteractionSession
+      ? req.sessionOrAvatar
+      : new InteractionSession(req.sessionOrAvatar);
+  const prof =
+    typeof req.profile === "string"
+      ? getInteractableObjectProfile(req.profile) ?? BUILTIN_OBJECT_PROFILES[req.profile]
+      : req.profile;
+  if (!prof) {
+    throw new Error(`solveStudioNavigationAndInteractionFrame: unknown profile '${String(req.profile)}'`);
+  }
+
+  const walkFrames = Math.max(10, req.walkFrames ?? 90);
+  const transitionFrames = Math.max(6, req.transitionFrames ?? 18);
+  const route = buildStudioRouteToSurface(req.catalog, req.surfaceAnchor, {
+    startKind: req.startKind ?? "sidewalk",
+    autoPosture: req.autoPosture,
+  });
+
+  // Ensure the object is resting on the target surface during the walk & settle phases
+  const surfPos = new THREE.Vector3(...req.surfaceAnchor.surfacePosition);
+  const forward = new THREE.Vector3(Math.sin(route.finalActorHeadingRad), 0, Math.cos(route.finalActorHeadingRad));
+  const right = new THREE.Vector3(forward.z, 0, -forward.x);
+  const handSign = req.hand === "left" ? -1 : 1;
+  const avatarToSurfaceCenter = surfPos.clone().sub(route.finalActorPosition);
+  avatarToSurfaceCenter.y = 0;
+  const pullTowardAvatar = Math.max(0, Math.min(0.28, avatarToSurfaceCenter.length() - 0.36));
+  const halfHeight = prof.objectId === "slop_smartphone" ? prof.dimensionsM[2] * 0.5 : prof.dimensionsM[1] * 0.5;
+  const restPosition = new THREE.Vector3(
+    surfPos.x - forward.x * pullTowardAvatar + right.x * (handSign * 0.06),
+    surfPos.y + halfHeight,
+    surfPos.z - forward.z * pullTowardAvatar + right.z * (handSign * 0.06),
+  );
+  const baseEuler = new THREE.Euler(...(prof.defaultRestWorldEulerRad ?? [0, 0, 0]));
+  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), route.finalActorHeadingRad);
+  const restQuaternion = qYaw.multiply(new THREE.Quaternion().setFromEuler(baseEuler)).normalize();
+
+  if (req.frame < walkFrames) {
+    const uRaw = THREE.MathUtils.clamp(req.frame / walkFrames, 0, 1);
+    const uSmooth = THREE.MathUtils.smoothstep(uRaw, 0, 1);
+    const distanceTraveledM = uSmooth * route.totalLengthM;
+    const sampled = sampleStudioNavigationRoute(route, distanceTraveledM);
+
+    session.host.scene.position.copy(sampled.position);
+    session.host.scene.rotation.set(0, sampled.headingRad, 0);
+    session.host.scene.updateMatrixWorld(true);
+
+    const envelope = Math.sin(uRaw * Math.PI);
+    const strideScale = THREE.MathUtils.clamp(0.35 + 0.65 * envelope, 0.25, 1.0);
+    applyStudioWalkingGait(session, distanceTraveledM * 3.8, { strideScale });
+
+    req.objectMesh.position.copy(restPosition);
+    req.objectMesh.quaternion.copy(restQuaternion);
+    req.objectMesh.updateMatrixWorld(true);
+
+    return {
+      session,
+      route,
+      phase: "walking_from_street",
+      appliedPosture: "standing",
+      actorWorldPosition: sampled.position,
+      actorHeadingRad: sampled.headingRad,
+      distanceTraveledM,
+      interaction: null,
+    };
+  }
+
+  if (req.frame < walkFrames + transitionFrames) {
+    const t = THREE.MathUtils.smoothstep(req.frame, walkFrames, walkFrames + transitionFrames);
+    const endWalkSample = sampleStudioNavigationRoute(route, route.totalLengthM);
+    const heading = THREE.MathUtils.lerp(endWalkSample.headingRad, route.finalActorHeadingRad, t);
+
+    session.resetPose();
+    session.host.scene.position.copy(route.finalActorPosition);
+    session.host.scene.rotation.set(0, heading, 0);
+    session.host.scene.updateMatrixWorld(true);
+
+    const appliedPosture: StudioPostureKind = t >= 0.5 ? route.finalPosture : "standing";
+    const blendedSeatY =
+      route.finalPosture === "seated"
+        ? THREE.MathUtils.lerp(route.finalActorPosition.y + 0.72, route.seatSurfaceYM, t)
+        : route.seatSurfaceYM;
+    applyStudioPosture(session, appliedPosture, { seatSurfaceYM: blendedSeatY });
+    enforceAnatomicalPostureNaturalness(session.vrm);
+
+    req.objectMesh.position.copy(restPosition);
+    req.objectMesh.quaternion.copy(restQuaternion);
+    req.objectMesh.updateMatrixWorld(true);
+
+    return {
+      session,
+      route,
+      phase: "settling_at_surface",
+      appliedPosture,
+      actorWorldPosition: route.finalActorPosition.clone(),
+      actorHeadingRad: heading,
+      distanceTraveledM: route.totalLengthM,
+      interaction: null,
+    };
+  }
+
+  const localFrame = req.frame - (walkFrames + transitionFrames);
+  const solved = placeAndSolveOnStudioSurface({
+    sessionOrAvatar: session,
+    surfaceAnchor: req.surfaceAnchor,
+    postureAnchors: req.catalog.postureAnchors,
+    objectMesh: req.objectMesh,
+    profile: prof,
+    action: req.action,
+    frame: localFrame,
+    timing: req.timing ?? STANDARD_TIMING_WINDOW,
+    hand: req.hand,
+    autoPosture: req.autoPosture,
+  });
+
+  return {
+    session,
+    route,
+    phase: "interacting",
+    appliedPosture: solved.appliedPosture,
+    actorWorldPosition: solved.actorWorldPosition,
+    actorHeadingRad: solved.actorHeadingRad,
+    distanceTraveledM: route.totalLengthM,
+    interaction: solved.interaction,
+  };
+}
+
+export interface PlaceAndSolveCounterHandoverRequest {
+  donorSessionOrAvatar: InteractionSession | AvatarInput;
+  receiverSessionOrAvatar: InteractionSession | AvatarInput;
+  surfaceAnchor: StudioSurfaceAnchor;
+  objectMesh: THREE.Object3D;
+  profile: InteractableObjectProfile | string;
+  frame: number;
+  timing?: FsmTimingWindow;
+  donorHand?: HandSide;
+  receiverHand?: HandSide;
+}
+
+export interface PlaceAndSolveCounterHandoverResult {
+  donorSession: InteractionSession;
+  receiverSession: InteractionSession;
+  donorWorldPosition: THREE.Vector3;
+  receiverWorldPosition: THREE.Vector3;
+  transferWorldPosition: THREE.Vector3;
+  handover: ReturnType<typeof solveHandover>;
+}
+
+/**
+ * Automatically place two avatars (Donor & Receiver, Polyfork or VRM) face-to-face on opposite sides
+ * of a counter or table (`reception-desk`, `servery-counter`, `kitchen-island`, `dining-table`) and
+ * solve a bilateral object handover (`pass_to_peer`) across the surface!
+ */
+export function placeAndSolveCounterHandover(
+  req: PlaceAndSolveCounterHandoverRequest,
+): PlaceAndSolveCounterHandoverResult {
+  const donorSession =
+    req.donorSessionOrAvatar instanceof InteractionSession
+      ? req.donorSessionOrAvatar
+      : new InteractionSession(req.donorSessionOrAvatar);
+  const receiverSession =
+    req.receiverSessionOrAvatar instanceof InteractionSession
+      ? req.receiverSessionOrAvatar
+      : new InteractionSession(req.receiverSessionOrAvatar);
+
+  const prof =
+    typeof req.profile === "string"
+      ? getInteractableObjectProfile(req.profile) ?? BUILTIN_OBJECT_PROFILES[req.profile]
+      : req.profile;
+  if (!prof) {
+    throw new Error(`placeAndSolveCounterHandover: unknown profile '${String(req.profile)}'`);
+  }
+
+  const surf = req.surfaceAnchor;
+  const surfPos = new THREE.Vector3(...surf.surfacePosition);
+  const groundY = surf.actorPosition[1];
+
+  const approachVec = new THREE.Vector3(
+    surf.actorPosition[0] - surfPos.x,
+    0,
+    surf.actorPosition[2] - surfPos.z,
+  );
+  if (approachVec.lengthSq() < 1e-6) {
+    approachVec.set(0, 0, 1);
+  }
+  const approachDir = approachVec.clone().normalize();
+  const standDist = 0.45;
+
+  const donorWorldPosition = new THREE.Vector3(
+    surfPos.x + approachDir.x * standDist,
+    groundY,
+    surfPos.z + approachDir.z * standDist,
+  );
+  const donorHeading = Math.atan2(-approachDir.x, -approachDir.z);
+
+  const receiverWorldPosition = new THREE.Vector3(
+    surfPos.x - approachDir.x * standDist,
+    groundY,
+    surfPos.z - approachDir.z * standDist,
+  );
+  const receiverHeading = Math.atan2(approachDir.x, approachDir.z);
+
+  donorSession.resetPose();
+  donorSession.host.scene.position.copy(donorWorldPosition);
+  donorSession.host.scene.rotation.set(0, donorHeading, 0);
+  donorSession.host.scene.updateMatrixWorld(true);
+  applyStudioPosture(donorSession, "standing");
+
+  receiverSession.resetPose();
+  receiverSession.host.scene.position.copy(receiverWorldPosition);
+  receiverSession.host.scene.rotation.set(0, receiverHeading, 0);
+  receiverSession.host.scene.updateMatrixWorld(true);
+  applyStudioPosture(receiverSession, "standing");
+
+  const halfHeight = prof.objectId === "slop_smartphone" ? prof.dimensionsM[2] * 0.5 : prof.dimensionsM[1] * 0.5;
+  const restPosition = new THREE.Vector3(
+    surfPos.x + approachDir.x * 0.10,
+    surfPos.y + halfHeight,
+    surfPos.z + approachDir.z * 0.10,
+  );
+  const baseEuler = new THREE.Euler(...(prof.defaultRestWorldEulerRad ?? [0, 0, 0]));
+  const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), donorHeading);
+  const restQuaternion = qYaw.multiply(new THREE.Quaternion().setFromEuler(baseEuler)).normalize();
+
+  const transferWorldPosition = new THREE.Vector3(
+    surfPos.x,
+    surfPos.y + halfHeight + 0.15,
+    surfPos.z,
+  );
+
+  const handover = solveHandover(donorSession, receiverSession, {
+    object: {
+      profile: prof,
+      mesh: req.objectMesh,
+      restPosition,
+      restQuaternion,
+    },
+    frame: req.frame,
+    timing: req.timing ?? STANDARD_TIMING_WINDOW,
+  });
+
+  return {
+    donorSession,
+    receiverSession,
+    donorWorldPosition,
+    receiverWorldPosition,
+    transferWorldPosition: handover.objectPosition.clone(),
+    handover,
   };
 }
 

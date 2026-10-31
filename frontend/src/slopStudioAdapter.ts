@@ -17,6 +17,7 @@
 
 import { VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
+import { enforceAnatomicalPostureNaturalness } from "./anatomicalPostureGuard";
 import {
   applyAnatomicalFingerCurl,
   solveArmIkWithPalmOrientation,
@@ -275,7 +276,7 @@ importObjectProfileFromJson(
         action: "drink_vessel",
         label: "Boire à la bouteille",
         referenceFrame: "head",
-        offsetM: [-0.02, -0.08, 0.15],
+        offsetM: [-0.04, -0.08, 0.22],
         objectFunctionalAxisLocal: [0, 1, 0],
         targetFunctionalDirRef: [0, 0.6, -0.8],
         objectUpAxisLocal: [0, 0, 1],
@@ -1236,14 +1237,15 @@ export function solveCase32LeoDeskFrame(
 
     const poleRight = rootPos
       .clone()
-      .addScaledVector(avatarFrame.right, 0.32)
-      .addScaledVector(avatarFrame.up, seatY - rootPos.y + 0.28)
-      .addScaledVector(avatarFrame.forward, 0.18);
+      .addScaledVector(avatarFrame.right, 0.24)
+      .addScaledVector(avatarFrame.up, seatY - rootPos.y + 0.22)
+      .addScaledVector(avatarFrame.forward, 0.16);
 
     const desiredDistal = avatarFrame.up
       .clone()
-      .multiplyScalar(0.75)
-      .addScaledVector(avatarFrame.right, -0.65)
+      .multiplyScalar(0.85)
+      .addScaledVector(avatarFrame.right, -0.35)
+      .addScaledVector(avatarFrame.forward, 0.38)
       .normalize();
     const desiredPalmNormal = avatarFrame.right.clone().negate();
 
@@ -1261,6 +1263,8 @@ export function solveCase32LeoDeskFrame(
     session.host.update(0);
     session.host.scene.updateMatrixWorld(true);
   }
+
+  enforceAnatomicalPostureNaturalness(session.vrm);
 
   const rHandNow = rightHandNode
     ? rightContactLocal

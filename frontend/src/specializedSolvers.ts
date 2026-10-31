@@ -777,8 +777,8 @@ export function solveSingleHandObjectInteraction(
         .addScaledVector(frame.right, sideSign * outward)
         .addScaledVector(frame.up, upDelta)
         .addScaledVector(frame.forward, forward);
-    const poleDesk = atShoulder(0.22, -0.24, 0.12);
-    const poleUse = atShoulder(0.26, -0.10, 0.06);
+    const poleDesk = atShoulder(0.20, -0.26, 0.12);
+    const poleUse = atShoulder(0.16, -0.26, 0.16);
     const elbowPoleWorld = poleDesk.lerp(poleUse, prelimFsm.surfaceToUsageBlend);
 
     wristDecomp = solveArmIkWithPalmOrientation(
@@ -808,34 +808,55 @@ export function solveSingleHandObjectInteraction(
     leanTotal = Math.min(MAX_LEAN_RAD, leanTotal + Math.min(0.12, missM / 0.4));
   }
 
-  // Keep non-interacting hand in a clean uncrossed resting posture above the desk
+  // Keep non-interacting hand in a clean uncrossed resting posture above the desk ONLY when the
+  // non-interacting arm is raised forward over a desk (e.g. Kimodo desk motion), and NOT when it is
+  // already hanging naturally along the side of the body!
   const otherBasis = handSide === "right" ? leftBasis : rightBasis;
   if (prelimFsm.armIkWeight > 0.02) {
-    // Rest pose of the free hand, relative to ITS OWN shoulder in the avatar frame (not a world point)
     const otherShoulderNode = vrm.humanoid.getNormalizedBoneNode(
       handSide === "right" ? VRMHumanBoneName.LeftUpperArm : VRMHumanBoneName.RightUpperArm,
     );
+    const otherLowerNode = vrm.humanoid.getNormalizedBoneNode(
+      handSide === "right" ? VRMHumanBoneName.LeftLowerArm : VRMHumanBoneName.RightLowerArm,
+    );
+    const otherHandNode = vrm.humanoid.getNormalizedBoneNode(
+      handSide === "right" ? VRMHumanBoneName.LeftHand : VRMHumanBoneName.RightHand,
+    );
     const otherShoulderWorld = shoulderWorld.clone().addScaledVector(frame.right, -sideSign * 0.36);
     if (otherShoulderNode) otherShoulderNode.getWorldPosition(otherShoulderWorld);
-    const safeGoal = otherShoulderWorld
-      .clone()
-      .addScaledVector(frame.up, -0.41)
-      .addScaledVector(frame.forward, 0.22);
-    const safePole = safeGoal
-      .clone()
-      .addScaledVector(frame.right, -sideSign * 0.16)
-      .addScaledVector(frame.up, 0.04)
-      .addScaledVector(frame.forward, -0.18);
-    solveArmIkWithPalmOrientation(
-      vrm,
-      otherBasis,
-      safeGoal,
-      otherBasis.palmCenterLocal,
-      safePole,
-      frame.forward.clone().multiplyScalar(0.99).addScaledVector(frame.up, -0.12).normalize(),
-      new THREE.Vector3(0.0, -1.0, 0.0),
-      prelimFsm.armIkWeight * 0.75,
-    );
+
+    let alreadyRelaxedAtSide = false;
+    if (otherShoulderNode && otherLowerNode && otherHandNode) {
+      const pEl = otherLowerNode.getWorldPosition(new THREE.Vector3());
+      const pWr = otherHandNode.getWorldPosition(new THREE.Vector3());
+      const uDir = pEl.clone().sub(otherShoulderWorld).normalize();
+      const lDir = pWr.clone().sub(pEl).normalize();
+      if (uDir.y < -0.78 && lDir.y < -0.58) {
+        alreadyRelaxedAtSide = true;
+      }
+    }
+
+    if (!alreadyRelaxedAtSide) {
+      const safeGoal = otherShoulderWorld
+        .clone()
+        .addScaledVector(frame.up, -0.41)
+        .addScaledVector(frame.forward, 0.22);
+      const safePole = safeGoal
+        .clone()
+        .addScaledVector(frame.right, -sideSign * 0.16)
+        .addScaledVector(frame.up, 0.04)
+        .addScaledVector(frame.forward, -0.18);
+      solveArmIkWithPalmOrientation(
+        vrm,
+        otherBasis,
+        safeGoal,
+        otherBasis.palmCenterLocal,
+        safePole,
+        frame.forward.clone().multiplyScalar(0.99).addScaledVector(frame.up, -0.12).normalize(),
+        new THREE.Vector3(0.0, -1.0, 0.0),
+        prelimFsm.armIkWeight * 0.75,
+      );
+    }
   }
 
   vrm.update(0);

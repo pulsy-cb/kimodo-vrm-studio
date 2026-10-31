@@ -145,6 +145,11 @@ export function computeAnatomicalPalmBasis(vrm: VRM | null, side: HandSide): Ana
 
     if (midProx && midProx.position.lengthSq() > 1e-5) {
       distalAxisLocal.copy(midProx.position).normalize();
+    } else {
+      // Rigid hand without finger bones (e.g. Polyfork 31-bone rigs):
+      // The hand's distal axis MUST continue along the forearm bone axis `forearmAxisLocal`,
+      // NEVER stay at (+-1, 0, 0) when the arm is in an A-pose or vertical rest pose!
+      distalAxisLocal.copy(forearmAxisLocal);
     }
 
     if (idxProx && litProx) {
@@ -156,6 +161,13 @@ export function computeAnatomicalPalmBasis(vrm: VRM | null, side: HandSide): Ana
           radialAxisLocal.copy(across).normalize();
         }
       }
+    } else {
+      // Gram-Schmidt orthogonalize default radial/thumb direction (+Z) against distalAxisLocal
+      radialAxisLocal.set(0, 0, 1).addScaledVector(distalAxisLocal, -distalAxisLocal.z);
+      if (radialAxisLocal.lengthSq() < 1e-6) {
+        radialAxisLocal.set(0, 1, 0).addScaledVector(distalAxisLocal, -distalAxisLocal.y);
+      }
+      radialAxisLocal.normalize();
     }
 
     // Compute palmNormalLocal using right-hand rule:
@@ -499,7 +511,8 @@ export function solveArmIkWithPalmOrientation(
   const l1 = pRoot.distanceTo(pMid);
   const l2 = pMid.distanceTo(pEff);
   const maxReach = (l1 + l2) * 0.994;
-  const minReach = Math.abs(l1 - l2) + 0.02;
+  // Prevent acute self-folding (> 142 deg elbow flexion) where the forearm crushes back into the upper arm/collarbone
+  const minReach = Math.max(Math.abs(l1 - l2) + 0.03, (l1 + l2) * 0.34);
 
   const pGoal = pEff.clone().lerp(wristTargetWorld, w);
   const rootToGoal = pGoal.clone().sub(pRoot);

@@ -86,10 +86,10 @@ export class StudioLiveShowcaseController {
     assetId: "reception-desk-3d6913",
     kind: "counter",
     roomName: "Hall de réception",
-    surfacePosition: [-0.62, 1.05, -0.22],
-    surfaceSpanM: [1.10, 0.56],
-    actorPosition: [-0.62, 0.0, 0.36],
-    actorHeading: Math.PI,
+    surfacePosition: [-0.62, 0.96, 0.56],
+    surfaceSpanM: [1.05, 0.48],
+    actorPosition: [-0.62, 0.0, 0.0],
+    actorHeading: 0,
   };
 
   private readonly herytCoffeeSurface: StudioSurfaceAnchor = {
@@ -97,10 +97,10 @@ export class StudioLiveShowcaseController {
     assetId: "coffee-table-acc698",
     kind: "coffee_table",
     roomName: "Salon boisé",
-    surfacePosition: [0.62, 0.42, -0.22],
-    surfaceSpanM: [0.95, 0.56],
-    actorPosition: [0.62, 0.0, 0.44],
-    actorHeading: Math.PI,
+    surfacePosition: [0.62, 0.44, 0.62],
+    surfaceSpanM: [0.92, 0.50],
+    actorPosition: [0.62, 0.0, 0.0],
+    actorHeading: 0,
   };
 
   constructor(
@@ -147,20 +147,20 @@ export class StudioLiveShowcaseController {
 
     // Herytstory furniture blocks (Reception counter on left, House-1 coffee table + sofa seat on right)
     const counterMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.10, 1.05, 0.56),
+      new THREE.BoxGeometry(1.05, 0.96, 0.48),
       new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 }),
     );
-    counterMesh.position.set(-0.62, 1.05 * 0.5, -0.22);
+    counterMesh.position.set(-0.62, 0.96 * 0.5, 0.56);
     const coffeeMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.42, 0.56),
+      new THREE.BoxGeometry(0.92, 0.44, 0.50),
       new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.65 }),
     );
-    coffeeMesh.position.set(0.62, 0.42 * 0.5, -0.22);
+    coffeeMesh.position.set(0.62, 0.44 * 0.5, 0.62);
     const sofaSeat = new THREE.Mesh(
       new THREE.BoxGeometry(0.85, 0.43, 0.52),
       new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 }),
     );
-    sofaSeat.position.set(0.62, 0.43 * 0.5, 0.52);
+    sofaSeat.position.set(0.62, 0.43 * 0.5, -0.05);
     this.herytstoryGroup.add(counterMesh, coffeeMesh, sofaSeat, this.herytPropPoly, this.herytPropVrm);
     this.group.add(this.herytstoryGroup);
   }
@@ -301,7 +301,7 @@ export class StudioLiveShowcaseController {
       const owner = this.ensurePolyforkLoaded("/models/polyfork/owner.glb", "owner_polyfork");
       const items: Array<{ profile: string; action: InteractionActionId }> = [
         { profile: "slop_smartphone", action: "text_view" },
-        { profile: "mug", action: "drink_vessel" },
+        { profile: "mug", action: "drink_handle" },
         { profile: "water_bottle", action: "drink_vessel" },
         { profile: "book", action: "read_held" },
         { profile: "tv_remote", action: "point_remote" },
@@ -316,7 +316,7 @@ export class StudioLiveShowcaseController {
           objectMesh: this.herytPropPoly,
           profile: chosen.profile,
           action: chosen.action,
-          frame: 50,
+          frame: 75,
           hand: "right",
         });
       }
@@ -326,11 +326,12 @@ export class StudioLiveShowcaseController {
         objectMesh: this.herytPropVrm,
         profile: chosen.profile,
         action: chosen.action,
-        frame: 50,
+        frame: 75,
         hand: "right",
       });
       rightHandDistM = resVrm.interaction.primaryHand?.anchorPosErrorM ?? 0;
-      activeSummary = `Herytstory (${chosen.profile}:${chosen.action} · Poly=standing / VRM=${resVrm.appliedPosture})`;
+      const nat = resVrm.interaction.anatomicalNaturalness;
+      activeSummary = `Herytstory (${chosen.profile}:${chosen.action} · Anatomie=${nat.isNatural ? "OK" : "Corrigée"} TwistMax=${nat.maxArmTwistDeg}°)`;
     }
 
     const hipsNode = vrm.humanoid.getNormalizedBoneNode("hips");

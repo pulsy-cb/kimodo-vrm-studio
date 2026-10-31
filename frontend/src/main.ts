@@ -686,13 +686,13 @@ async function bootstrapStudio(): Promise<void> {
         camera.position.set(0.0, 1.05, 2.05);
         orbit.target.set(0.0, 0.55, 0.0);
       } else if (mode === "studio_case32_scene2_leo") {
-        camera.position.set(0.0, 1.38, -2.05);
-        orbit.target.set(0.0, 0.88, -0.20);
+        camera.position.set(0.0, 1.38, 2.15);
+        orbit.target.set(0.0, 0.88, 0.15);
       } else if (mode === "studio_herytstory_surfaces") {
-        camera.position.set(0.0, 1.48, -2.15);
-        orbit.target.set(0.0, 0.85, 0.05);
+        camera.position.set(0.0, 1.48, 2.35);
+        orbit.target.set(0.0, 0.85, 0.20);
       } else {
-        camera.position.set(0.0, 1.42, -2.05);
+        camera.position.set(0.0, 1.42, 2.15);
         orbit.target.set(0.0, 1.15, 0.0);
       }
       orbit.update();

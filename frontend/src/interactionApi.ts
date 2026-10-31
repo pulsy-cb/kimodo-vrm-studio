@@ -14,6 +14,11 @@
 
 import { VRM } from "@pixiv/three-vrm";
 import * as THREE from "three";
+import {
+  type AnatomicalGuardOptions,
+  type AnatomicalNaturalnessReport,
+  enforceAnatomicalPostureNaturalness,
+} from "./anatomicalPostureGuard";
 import { AvatarInteractionProfile, buildAvatarInteractionProfile } from "./avatarInteractionProfile";
 import { AnatomicalPalmBasis, computeAnatomicalPalmBasis } from "./handGripSystem";
 import type { FsmTimingWindow } from "./interactionStateMachine";
@@ -99,6 +104,8 @@ export interface InteractionResult {
   secondaryHand: InteractionSolverFrameResult["secondaryHandMetrics"];
   /** Typing: key hit this frame, if any. */
   activeKeystrokeId: string | null;
+  /** Biomechanical joint & limb naturalness report (axial twist, elbow plane, wrist cone, knee hinge). */
+  anatomicalNaturalness: AnatomicalNaturalnessReport;
   /** Full low-level result for advanced use / debugging. */
   raw: InteractionSolverFrameResult;
 }
@@ -110,7 +117,11 @@ function resolveProfile(p: InteractableObjectProfile | string): InteractableObje
   return prof;
 }
 
-function wrap(raw: InteractionSolverFrameResult, mesh?: THREE.Object3D): InteractionResult {
+function wrap(
+  raw: InteractionSolverFrameResult,
+  mesh: THREE.Object3D | undefined,
+  anatomicalNaturalness: AnatomicalNaturalnessReport,
+): InteractionResult {
   const f = raw.fsmStatus;
   return {
     feasible: !f.isFailed,
@@ -124,6 +135,7 @@ function wrap(raw: InteractionSolverFrameResult, mesh?: THREE.Object3D): Interac
     primaryHand: raw.primaryHandMetrics,
     secondaryHand: raw.secondaryHandMetrics,
     activeKeystrokeId: raw.activeKeystrokeId ?? null,
+    anatomicalNaturalness,
     raw,
   };
 }
@@ -175,37 +187,38 @@ export class InteractionSession {
     const mesh = req.object.mesh;
 
     switch (req.action) {
-      case "play_two_hands":
-        return wrap(
-          solveTwoHandGamepadInteraction(this.vrm, this.profile, this.leftBasis, this.rightBasis, mesh, profile, pos, quat, win, req.frame),
-          mesh,
-        );
-      case "press_button":
-        return wrap(
-          solveDeskButtonPressInteraction(this.vrm, this.profile, this.leftBasis, mesh, null, profile, pos, quat, win, req.frame),
-          mesh,
-        );
+      case "play_two_hands": {
+        const raw = solveTwoHandGamepadInteraction(this.vrm, this.profile, this.leftBasis, this.rightBasis, mesh, profile, pos, quat, win, req.frame);
+        const nat = enforceAnatomicalPostureNaturalness(this.vrm);
+        return wrap(raw, mesh, nat);
+      }
+      case "press_button": {
+        const raw = solveDeskButtonPressInteraction(this.vrm, this.profile, this.leftBasis, mesh, null, profile, pos, quat, win, req.frame);
+        const nat = enforceAnatomicalPostureNaturalness(this.vrm);
+        return wrap(raw, mesh, nat);
+      }
       case "type_discrete_keys": {
         // Typing deck frame: hands rest at the home row, expressed in the object's local axes.
         const left = new THREE.Vector3(-0.12, 0.02, 0.05).applyQuaternion(quat).add(pos);
         const right = new THREE.Vector3(0.12, 0.02, 0.05).applyQuaternion(quat).add(pos);
         const ik = Math.max(0, Math.min(1, (req.frame - win.prepStartFrame) / Math.max(1, win.contactFrame - win.prepStartFrame)));
         const k = solveDiscreteKeyboardTypingInteraction(this.vrm, this.leftBasis, this.rightBasis, left, right, req.frame, ik, ik);
+        const nat = enforceAnatomicalPostureNaturalness(this.vrm);
         const empty = { fsmStatus: {
           state: ik > 0 ? "hold_or_use" : "preparation", owner: "bimanual_avatar_a", isFailed: false, failureCode: null,
           diagnosticMessage: k.activeKeyId ? `Keystroke ${k.activeKeyId}` : "Typing", objectId: profile.objectId,
         }, primaryHandMetrics: null, secondaryHandMetrics: null, objectWorldPos: [pos.x, pos.y, pos.z],
           objectWorldQuat: [quat.x, quat.y, quat.z, quat.w], interHandDistanceM: null, activeKeystrokeId: k.activeKeyId,
           solverExecutionTimeMs: 0 } as unknown as InteractionSolverFrameResult;
-        return wrap(empty);
+        return wrap(empty, mesh, nat);
       }
       case "handover_transfer":
         throw new Error("Handover involves two avatars: use solveHandover(donorSession, receiverSession, request).");
-      default:
-        return wrap(
-          solveSingleHandObjectInteraction(this.vrm, this.profile, this.leftBasis, this.rightBasis, mesh, profile, req.action, pos, quat, win, req.frame, req.hand),
-          mesh,
-        );
+      default: {
+        const raw = solveSingleHandObjectInteraction(this.vrm, this.profile, this.leftBasis, this.rightBasis, mesh, profile, req.action, pos, quat, win, req.frame, req.hand);
+        const nat = enforceAnatomicalPostureNaturalness(this.vrm);
+        return wrap(raw, mesh, nat);
+      }
     }
   }
 }
@@ -221,14 +234,21 @@ export interface HandoverRequest {
 /** A -> B object transfer (single authority at every frame, no pose jump at the switch). Both avatars are posed. */
 export function solveHandover(donor: InteractionSession, receiver: InteractionSession, req: HandoverRequest): InteractionResult {
   const profile = resolveProfile(req.object.profile);
-  return wrap(
-    solveInterAvatarSheetTransfer(
-      donor.vrm, donor.profile, donor.rightBasis, receiver.vrm, receiver.profile, receiver.rightBasis,
-      req.object.mesh, profile, req.timing ?? STANDARD_TIMING_WINDOW, req.frame, req.simulateReceiverTimeout ?? false,
-    ),
-    req.object.mesh,
+  const raw = solveInterAvatarSheetTransfer(
+    donor.vrm, donor.profile, donor.rightBasis, receiver.vrm, receiver.profile, receiver.rightBasis,
+    req.object.mesh, profile, req.timing ?? STANDARD_TIMING_WINDOW, req.frame, req.simulateReceiverTimeout ?? false,
   );
+  const nat = enforceAnatomicalPostureNaturalness(donor.vrm);
+  enforceAnatomicalPostureNaturalness(receiver.vrm);
+  return wrap(raw, req.object.mesh, nat);
 }
+
+export { enforceAnatomicalPostureNaturalness } from "./anatomicalPostureGuard";
+export type {
+  AnatomicalGuardOptions,
+  AnatomicalNaturalnessReport,
+  JointNaturalnessDiagnostic,
+} from "./anatomicalPostureGuard";
 
 export {
   BUILTIN_OBJECT_PROFILES,

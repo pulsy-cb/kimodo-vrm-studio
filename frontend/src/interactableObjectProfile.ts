@@ -474,11 +474,11 @@ export const BUILTIN_OBJECT_PROFILES: Record<string, InteractableObjectProfile> 
         action: "drink_handle",
         label: "Porter la tasse à la bouche (inclinaison contrôlée)",
         referenceFrame: "head",
-        offsetM: [0.0, -0.095, 0.17],
+        offsetM: [-0.04, -0.085, 0.22],
         objectFunctionalAxisLocal: [0, 1, 0], // Mug top opening (+Y) tilts slightly toward mouth
         targetFunctionalDirRef: [0, 0.86, -0.51],
-        objectUpAxisLocal: [-1, 0, 0],
-        targetUpDirRef: [0, 0, 1],
+        objectUpAxisLocal: [-1, 0, 0], // -X opposite of +X handle -> points toward avatarLeft (+X in qAvatarWorld) so +X handle faces right hand!
+        targetUpDirRef: [1, 0, 0],
       },
       {
         action: "carry_body",

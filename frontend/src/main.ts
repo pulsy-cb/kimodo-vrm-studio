@@ -22,7 +22,9 @@ import {
   parseBvhToVrmMotionData,
 } from "./retargeter";
 import { createStudioRoomAndPhysics, StudioProps } from "./sceneProps";
-import { PhalangeAndAnchorDebugVisualizer } from "./specializedSolvers";
+import { PhalangeAndAnchorDebugVisualizer, solveSingleHandObjectInteraction } from "./specializedSolvers";
+import { buildAvatarInteractionProfile } from "./avatarInteractionProfile";
+import { BUILTIN_OBJECT_PROFILES } from "./interactableObjectProfile";
 import type {
   FrameTelemetry,
   ScenarioManifestEntry,
@@ -1051,6 +1053,12 @@ async function bootstrapStudio(): Promise<void> {
       handDebugVisualizer,
       phalangeDebugVisualizer,
       pluggableGraspGenerator: getPluggableGraspGenerator(),
+      v2Api: {
+        solveSingleHandObjectInteraction,
+        buildAvatarInteractionProfile,
+        computeAnatomicalPalmBasis,
+        BUILTIN_OBJECT_PROFILES,
+      },
     },
   };
 

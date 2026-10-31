@@ -459,6 +459,28 @@ export function computeFunctionalUsageObjectTransformWorld(
   return { position: targetPosWorld, quaternion: targetQuatWorld };
 }
 
+
+/**
+ * Scene-independent anatomical frame of an avatar in world space, derived only from its skeleton
+ * (shoulders + world up). `forward` is where the avatar faces, `right` its anatomical right.
+ * All reach/elbow/rest-hand targets must be expressed through this frame instead of world axes,
+ * so that the solver behaves identically wherever and however the avatar is placed.
+ */
+export function getAvatarFrameWorld(vrm: VRM): { right: THREE.Vector3; up: THREE.Vector3; forward: THREE.Vector3 } {
+  const rS = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightUpperArm);
+  const lS = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftUpperArm);
+  const rW = new THREE.Vector3(-0.18, 1.25, 0);
+  const lW = new THREE.Vector3(0.18, 1.25, 0);
+  if (rS) rS.getWorldPosition(rW);
+  if (lS) lS.getWorldPosition(lW);
+  const up = new THREE.Vector3(0, 1, 0);
+  const right = rW.sub(lW);
+  right.y = 0;
+  right.normalize();
+  const forward = new THREE.Vector3().crossVectors(up, right).normalize();
+  return { right, up, forward };
+}
+
 /**
  * 1. SINGLE-HAND MULTI-ACTION OBJECT INTERACTION SOLVER
  * Supports `smartphone` (`call_ear`, `text_view`, `film_camera`), `smartphone_xl`, `mug` (`drink_handle`, `carry_body`),
@@ -599,16 +621,16 @@ export function solveSingleHandObjectInteraction(
   }
 
   const sideSign = handSide === "right" ? 1 : -1;
-  const poleDesk = new THREE.Vector3(
-    shoulderWorld.x + sideSign * 0.22,
-    Math.max(0.88, shoulderWorld.y - 0.24),
-    shoulderWorld.z - 0.12,
-  );
-  const poleUse = new THREE.Vector3(
-    shoulderWorld.x + sideSign * 0.26,
-    shoulderWorld.y - 0.10,
-    shoulderWorld.z - 0.06,
-  );
+  // Elbow pole hints in the avatar's own frame (outward = anatomical side, forward = facing direction)
+  const frame = getAvatarFrameWorld(vrm);
+  const atShoulder = (outward: number, upDelta: number, forward: number): THREE.Vector3 =>
+    shoulderWorld
+      .clone()
+      .addScaledVector(frame.right, sideSign * outward)
+      .addScaledVector(frame.up, upDelta)
+      .addScaledVector(frame.forward, forward);
+  const poleDesk = atShoulder(0.22, -0.24, 0.12);
+  const poleUse = atShoulder(0.26, -0.10, 0.06);
   const elbowPoleWorld = poleDesk.lerp(poleUse, prelimFsm.surfaceToUsageBlend);
 
   let wristDecomp = solveArmIkWithPalmOrientation(
@@ -625,19 +647,28 @@ export function solveSingleHandObjectInteraction(
   // Keep non-interacting hand in a clean uncrossed resting posture above the desk
   const otherBasis = handSide === "right" ? leftBasis : rightBasis;
   if (prelimFsm.armIkWeight > 0.02) {
-    const safeGoal = new THREE.Vector3(
-      shoulderWorld.x - sideSign * 0.28,
-      0.84,
-      -0.76,
+    // Rest pose of the free hand, relative to ITS OWN shoulder in the avatar frame (not a world point)
+    const otherShoulderNode = vrm.humanoid.getNormalizedBoneNode(
+      handSide === "right" ? VRMHumanBoneName.LeftUpperArm : VRMHumanBoneName.RightUpperArm,
     );
-    const safePole = new THREE.Vector3(safeGoal.x - sideSign * 0.16, 0.88, -0.58);
+    const otherShoulderWorld = shoulderWorld.clone().addScaledVector(frame.right, -sideSign * 0.36);
+    if (otherShoulderNode) otherShoulderNode.getWorldPosition(otherShoulderWorld);
+    const safeGoal = otherShoulderWorld
+      .clone()
+      .addScaledVector(frame.up, -0.41)
+      .addScaledVector(frame.forward, 0.22);
+    const safePole = safeGoal
+      .clone()
+      .addScaledVector(frame.right, -sideSign * 0.16)
+      .addScaledVector(frame.up, 0.04)
+      .addScaledVector(frame.forward, -0.18);
     solveArmIkWithPalmOrientation(
       vrm,
       otherBasis,
       safeGoal,
       otherBasis.palmCenterLocal,
       safePole,
-      new THREE.Vector3(0.0, -0.12, -0.99).normalize(),
+      frame.forward.clone().multiplyScalar(0.99).addScaledVector(frame.up, -0.12).normalize(),
       new THREE.Vector3(0.0, -1.0, 0.0),
       prelimFsm.armIkWeight * 0.75,
     );

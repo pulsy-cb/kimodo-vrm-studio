@@ -19,7 +19,9 @@ from backend.schemas import (
     EndEffectorConstraintInput,
     FullBodyKeyframeInput,
     GenerationRequest,
+    GraspComputeRequest,
     SegmentPrompt,
+    compute_grasp_candidates,
 )
 from backend.soma77_data import (
     SMPLX22_BONE_NAMES,
@@ -235,3 +237,69 @@ def test_bvh_calibration_and_vrm_json_soma77_and_smplx22():
     )
     assert vrm_smplx["metadata"]["skeleton"] == "smplx22"
     assert "hips" in vrm_smplx["vrm_humanoid_quats"]
+
+
+def test_grasp_compute_endpoint_contract():
+    # 1. Standard smartphone grasp
+    res_ok = compute_grasp_candidates(
+        GraspComputeRequest(
+            object_id="smartphone",
+            geometric_family="box_slab",
+            dimensions_m=[0.076, 0.012, 0.152],
+            action="call_ear",
+            hand_side="right",
+            max_hand_aperture_m=0.145,
+            arm_reach_m=0.52,
+            shoulder_to_object_dist_m=0.38,
+        )
+    )
+    assert res_ok.feasible is True
+    assert res_ok.failure_code is None
+    assert len(res_ok.candidates) == 1
+    assert res_ok.candidates[0].grip_family == "power_wrap"
+    assert res_ok.candidates[0].quality_score > 0.9
+
+    # 2. Thin open mesh (sheet)
+    res_thin = compute_grasp_candidates(
+        GraspComputeRequest(
+            object_id="sheet",
+            geometric_family="thin_sheet",
+            dimensions_m=[0.210, 0.0018, 0.297],
+            is_thin_mesh=True,
+            action="pick_thin_pinch",
+            hand_side="right",
+        )
+    )
+    assert res_thin.feasible is True
+    assert any("THIN_OPEN_MESH" in w for w in res_thin.warnings)
+    assert res_thin.candidates[0].grip_family == "pinch"
+
+    # 3. Oversized object failure
+    res_big = compute_grasp_candidates(
+        GraspComputeRequest(
+            object_id="big_box",
+            geometric_family="box_slab",
+            dimensions_m=[0.240, 0.095, 0.280],
+            action="call_ear",
+            hand_side="right",
+            max_hand_aperture_m=0.135,
+        )
+    )
+    assert res_big.feasible is False
+    assert res_big.failure_code == "OBJECT_TOO_LARGE_FOR_HAND"
+
+    # 4. Out of reach failure
+    res_far = compute_grasp_candidates(
+        GraspComputeRequest(
+            object_id="smartphone",
+            geometric_family="box_slab",
+            dimensions_m=[0.076, 0.012, 0.152],
+            action="call_ear",
+            hand_side="right",
+            arm_reach_m=0.50,
+            shoulder_to_object_dist_m=1.25,
+        )
+    )
+    assert res_far.feasible is False
+    assert res_far.failure_code == "OUT_OF_REACH"
+

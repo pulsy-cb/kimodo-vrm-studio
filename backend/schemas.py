@@ -503,3 +503,201 @@ class JobStatusResponse(BaseModel):
     logs: List[str] = Field(default_factory=list)
     metadata: Optional[Dict[str, Any]] = None
     download_urls: Optional[Dict[str, str]] = None
+
+
+class GraspComputeRequest(BaseModel):
+    """Versioned request payload for POST /api/v1/grasp/compute (Section 9)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: str = Field(default="2.0.0")
+    object_id: str = Field(..., min_length=1, max_length=128)
+    geometric_family: Literal[
+        "box_slab",
+        "cylinder_mug",
+        "dual_grip_controller",
+        "thin_sheet",
+        "surface_button",
+        "keyboard_matrix",
+        "custom_mesh",
+    ] = Field(default="box_slab")
+    dimensions_m: List[float] = Field(
+        ...,
+        min_length=3,
+        max_length=3,
+        description="Bounding box dimensions [width_x, height_y, length_z] in meters.",
+    )
+    is_thin_mesh: bool = Field(default=False)
+    action: str = Field(default="call_ear", max_length=64)
+    hand_side: Literal["left", "right", "both"] = Field(default="right")
+    max_hand_aperture_m: float = Field(default=0.145, ge=0.03, le=0.40)
+    arm_reach_m: float = Field(default=0.52, ge=0.20, le=1.20)
+    shoulder_to_object_dist_m: float = Field(default=0.38, ge=0.0, le=5.0)
+    generator_id: str = Field(default="heuristic_obb_bvh_v2", max_length=64)
+
+
+class GraspCandidateSpecOut(BaseModel):
+    """Ranked candidate grasp anchor and parametric finger posture returned by /api/v1/grasp/compute."""
+
+    id: str
+    label: str
+    hand_side: Literal["left", "right"]
+    grip_family: Literal["pinch", "power_wrap", "lateral_side", "handle_hook", "surface_press", "keystroke"]
+    local_position: List[float]
+    local_distal_axis: List[float]
+    local_palm_normal: List[float]
+    approach_direction_local: List[float]
+    pre_contact_offset_m: float
+    aperture_span_m: float
+    finger_curl_rad: Dict[str, List[float]]
+    thumb_opposition_rad: float
+    feasible: bool
+    quality_score: float
+    warnings: List[str] = Field(default_factory=list)
+    failure_code: Optional[str] = None
+
+
+class GraspComputeResponse(BaseModel):
+    """Versioned response for POST /api/v1/grasp/compute."""
+
+    schema_version: str = "2.0.0"
+    generator_id: str
+    object_id: str
+    action: str
+    feasible: bool
+    failure_code: Optional[str] = None
+    warnings: List[str] = Field(default_factory=list)
+    candidates: List[GraspCandidateSpecOut]
+
+
+def compute_grasp_candidates(req: GraspComputeRequest) -> GraspComputeResponse:
+    """Deterministic geometric OBB/surface candidate grasp synthesizer for POST /api/v1/grasp/compute."""
+    wx, wy, wz = [float(x) for x in req.dimensions_m]
+    warnings: List[str] = []
+
+    if wx <= 0.0 or wy <= 0.0 or wz <= 0.0 or not all(math.isfinite(d) for d in (wx, wy, wz)):
+        return GraspComputeResponse(
+            generator_id=req.generator_id,
+            object_id=req.object_id,
+            action=req.action,
+            feasible=False,
+            failure_code="INCOMPLETE_PROFILE",
+            warnings=["INCOMPLETE_PROFILE: dimensions_m must be strictly positive finite numbers."],
+            candidates=[],
+        )
+
+    min_span = min(wx, wy, wz)
+    mid_span = sorted([wx, wy, wz])[1]
+    is_thin = req.is_thin_mesh or min_span <= 0.004
+    if is_thin:
+        warnings.append("THIN_OPEN_MESH: bilateral planar surface clearance enabled (no interior SDF).")
+
+    out_of_reach = req.shoulder_to_object_dist_m > req.arm_reach_m * 1.28
+    sides: List[Literal["left", "right"]] = (
+        ["left", "right"] if req.hand_side == "both" else [req.hand_side]  # type: ignore[list-item]
+    )
+
+    candidates: List[GraspCandidateSpecOut] = []
+    for side in sides:
+        sign_x = 1.0 if side == "right" else -1.0
+        if is_thin:
+            aperture = max(0.006, min_span * 2.0)
+            grip_fam: Literal["pinch", "power_wrap", "lateral_side", "handle_hook", "surface_press", "keystroke"] = "pinch"
+            local_pos = [round(sign_x * wx * 0.34, 4), 0.0, 0.0]
+            local_distal = [-sign_x, 0.0, 0.0]
+            local_normal = [0.0, -1.0, 0.0]
+            approach = [-sign_x, 0.0, 0.0]
+            curl = {
+                "index": [0.38, 0.52, 0.28],
+                "middle": [0.36, 0.48, 0.26],
+                "ring": [0.28, 0.36, 0.20],
+                "little": [0.24, 0.30, 0.18],
+                "thumb": [0.22, 0.32, 0.24],
+            }
+            thumb_opp = 0.58
+        elif req.geometric_family == "cylinder_mug" and "handle" in req.action:
+            aperture = 0.036
+            grip_fam = "handle_hook"
+            local_pos = [round(wx * 0.68, 4), 0.002, 0.0]
+            local_distal = [0.0, 0.0, -1.0]
+            local_normal = [-1.0, 0.0, 0.0]
+            approach = [-1.0, 0.0, 0.0]
+            curl = {
+                "index": [0.82, 1.08, 0.72],
+                "middle": [0.86, 1.12, 0.76],
+                "ring": [0.86, 1.10, 0.74],
+                "little": [0.78, 0.98, 0.64],
+                "thumb": [0.24, 0.36, 0.28],
+            }
+            thumb_opp = 0.42
+        else:
+            aperture = wx if req.geometric_family == "box_slab" else mid_span
+            grip_fam = "power_wrap"
+            open_adj = max(-0.32, min(0.32, (aperture - 0.076) * 6.0))
+            local_pos = [0.0, round(-wy * 0.35, 4), 0.0]
+            local_distal = [0.0, 0.0, -1.0]
+            local_normal = [0.0, 1.0, 0.0]
+            approach = [0.0, -1.0, 0.0]
+            curl = {
+                "index": [round(0.46 - open_adj, 3), round(0.72 - open_adj, 3), round(0.48 - open_adj * 0.7, 3)],
+                "middle": [round(0.48 - open_adj, 3), round(0.74 - open_adj, 3), round(0.50 - open_adj * 0.7, 3)],
+                "ring": [round(0.48 - open_adj, 3), round(0.74 - open_adj, 3), round(0.50 - open_adj * 0.7, 3)],
+                "little": [round(0.44 - open_adj, 3), round(0.68 - open_adj, 3), round(0.46 - open_adj * 0.7, 3)],
+                "thumb": [0.22, 0.36, 0.28],
+            }
+            thumb_opp = round(0.44 - open_adj * 0.4, 3)
+
+        cand_warnings = list(warnings)
+        cand_feasible = True
+        cand_fail: Optional[str] = None
+        score = 0.95
+
+        if aperture > req.max_hand_aperture_m:
+            cand_feasible = False
+            cand_fail = "OBJECT_TOO_LARGE_FOR_HAND"
+            score = 0.15
+            cand_warnings.append(
+                f"OBJECT_TOO_LARGE_FOR_HAND: required span {aperture*1000:.1f}mm > max hand aperture {req.max_hand_aperture_m*1000:.1f}mm."
+            )
+        if out_of_reach:
+            cand_feasible = False
+            cand_fail = "OUT_OF_REACH"
+            score = 0.10
+            cand_warnings.append(
+                f"OUT_OF_REACH: distance {req.shoulder_to_object_dist_m*1000:.0f}mm > max reach {req.arm_reach_m*1.28*1000:.0f}mm."
+            )
+
+        candidates.append(
+            GraspCandidateSpecOut(
+                id=f"{req.object_id}_{req.action}_{side}_{grip_fam}",
+                label=f"{req.object_id} ({req.action} / {grip_fam})",
+                hand_side=side,
+                grip_family=grip_fam,
+                local_position=local_pos,
+                local_distal_axis=local_distal,
+                local_palm_normal=local_normal,
+                approach_direction_local=approach,
+                pre_contact_offset_m=0.045,
+                aperture_span_m=round(aperture, 4),
+                finger_curl_rad=curl,
+                thumb_opposition_rad=thumb_opp,
+                feasible=cand_feasible,
+                quality_score=score,
+                warnings=cand_warnings,
+                failure_code=cand_fail,
+            )
+        )
+
+    overall_feasible = all(c.feasible for c in candidates) and len(candidates) > 0
+    overall_fail = next((c.failure_code for c in candidates if c.failure_code), None)
+    all_warnings = candidates[0].warnings if candidates else warnings
+
+    return GraspComputeResponse(
+        generator_id=req.generator_id,
+        object_id=req.object_id,
+        action=req.action,
+        feasible=overall_feasible,
+        failure_code=overall_fail,
+        warnings=all_warnings,
+        candidates=candidates,
+    )

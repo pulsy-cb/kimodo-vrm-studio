@@ -27,8 +27,11 @@ from backend.ik_adapter import compile_constraints_to_kimodo
 from backend.schemas import (
     JOB_ID_RE,
     GenerationRequest,
+    GraspComputeRequest,
+    GraspComputeResponse,
     JobCreateResponse,
     JobStatusResponse,
+    compute_grasp_candidates,
 )
 from backend.vrm_export import (
     build_vrm_json,
@@ -1133,5 +1136,14 @@ class KimodoStudioService:
                 "total": len(items),
                 "jobs": sliced,
             }
+
+        @web_app.post(
+            "/api/v1/grasp/compute",
+            response_model=GraspComputeResponse,
+            summary="Compute Ranked Candidate Grasps, Anchors & Parametric Finger Poses (Section 9)",
+            tags=["Grasp"],
+        )
+        async def compute_grasp_endpoint(req: GraspComputeRequest) -> GraspComputeResponse:
+            return compute_grasp_candidates(req)
 
         return web_app

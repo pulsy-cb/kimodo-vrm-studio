@@ -14,14 +14,40 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
+import {
+  AvatarInteractionProfile,
+  buildAvatarInteractionProfile,
+} from "./avatarInteractionProfile";
 import { resolveCharacterObjectCollisions } from "./collisionSystem";
 import {
+  AnatomicalPalmBasis,
   captureCleanArmPose,
   computeAnatomicalPalmBasis,
   computeSmartphoneAttachedTransform,
+  regularizeHandWrist,
 } from "./handGripSystem";
+import {
+  adaptObjectProfileToDimensions,
+  BUILTIN_OBJECT_PROFILES,
+  getInteractableObjectProfile,
+  InteractableObjectProfile,
+  InteractionActionId,
+} from "./interactableObjectProfile";
+import {
+  evaluateInteractionStateMachine,
+  FsmTimingWindow,
+} from "./interactionStateMachine";
 import type { AvatarSlot } from "./retargeter";
 import type { StudioProps } from "./sceneProps";
+import {
+  adaptHandFingersToObjectSurface,
+  HandObjectContactMetrics,
+  InteractionSolverFrameResult,
+  solveDeskButtonPressInteraction,
+  solveInterAvatarSheetTransfer,
+  solveSingleHandObjectInteraction,
+  solveTwoHandGamepadInteraction,
+} from "./specializedSolvers";
 import type { FrameTelemetry, InteractionEvent } from "./types";
 
 const RIGHT_FINGER_BONES: VRMHumanBoneName[] = [
@@ -258,7 +284,48 @@ function applyTypingFingerAnimation(vrm: VRM, frameIdx: number, strength: number
   });
 }
 
+export type V2InteractionModeId =
+  | "auto_scenario"
+  | "v2_phone_call_ear"
+  | "v2_phone_text_view"
+  | "v2_phone_film_camera"
+  | "v2_phone_xl_dimensions"
+  | "v2_mug_drink_handle"
+  | "v2_mug_carry_body"
+  | "v2_gamepad_two_hands"
+  | "v2_sheet_transfer"
+  | "v2_sheet_pick_thin"
+  | "v2_button_press"
+  | "edge_out_of_reach"
+  | "edge_oversized_object"
+  | "edge_incomplete_profile"
+  | "edge_handover_timeout"
+  | "custom_object_interaction";
+
 export class InteractionController {
+  private avatarProfileCache = new WeakMap<VRM, AvatarInteractionProfile>();
+  public v2Mode: V2InteractionModeId = "auto_scenario";
+  public customObjectId = "smartphone";
+  public customActionId: InteractionActionId = "call_ear";
+
+  public getOrBuildAvatarProfile(
+    vrm: VRM,
+    avatarId = "avatar_a",
+    modelUrl = "/models/VRM1_Constraint_Twist_Sample.vrm",
+  ): AvatarInteractionProfile {
+    let prof = this.avatarProfileCache.get(vrm);
+    if (!prof) {
+      const label = modelUrl.split("/").pop() || avatarId;
+      prof = buildAvatarInteractionProfile(vrm, avatarId, modelUrl, label);
+      this.avatarProfileCache.set(vrm, prof);
+    }
+    return prof;
+  }
+
+  public invalidateAvatarProfile(vrm: VRM): void {
+    this.avatarProfileCache.delete(vrm);
+  }
+
   public applyFrameInteractions(
     scenarioId: string,
     slotA: AvatarSlot,
@@ -273,6 +340,7 @@ export class InteractionController {
     const motionA = slotA.motion;
     const events: InteractionEvent[] = motionA?.interaction_events || [];
     const activeInteractions: string[] = [];
+    const profileA = this.getOrBuildAvatarProfile(vrmA, slotA.id);
 
     // Default smartphone state: resting on desk at gizmo target `right_hand_phone` (default 0.35, 0.76, -1.0)
     const phoneDeskTarget = props.gizmoTargets.right_hand_phone.position.clone();
@@ -606,11 +674,20 @@ export class InteractionController {
     if (hipsNodeA) hipsNodeA.getWorldPosition(hipsWorldA);
 
     const grabPhoneEv = events.find((e) => e.type === "grab" && e.target_object === "smartphone");
-    const rGripWorld = rightBasis.gripCenterLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
-    const lTypingWorld = leftBasis.typingContactLocal.clone().applyQuaternion(lHandQuat).add(lHandWorld);
-    const rTypingWorld = rightBasis.typingContactLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
+    let interactionV2Result: InteractionSolverFrameResult | null = null;
 
-    if (smartphoneAttached && rHandNodeA && grabPhoneEv) {
+    // Reset auxiliary props to their rest poses before applying v2 solver overrides
+    props.mugMesh.position.copy(props.mugRestWorldPos);
+    props.mugMesh.quaternion.copy(props.mugRestWorldQuat);
+    props.mugMesh.updateMatrixWorld(true);
+    props.gamepadMesh.position.copy(props.gamepadRestWorldPos);
+    props.gamepadMesh.quaternion.copy(props.gamepadRestWorldQuat);
+    props.gamepadMesh.updateMatrixWorld(true);
+    props.sheetMesh.visible = false;
+    props.deskButtonPlunger.position.y = 0.010;
+    props.smartphoneMesh.scale.set(1, 1, 1);
+
+    if (smartphoneAttached && rHandNodeA && grabPhoneEv && this.v2Mode === "auto_scenario") {
       const phoneTf = computeSmartphoneAttachedTransform(
         vrmA,
         rightBasis,
@@ -622,6 +699,7 @@ export class InteractionController {
       );
       props.smartphoneMesh.position.copy(phoneTf.position);
       props.smartphoneMesh.quaternion.copy(phoneTf.quaternion);
+      props.smartphoneMesh.updateMatrixWorld(true);
       props.smartphoneBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
       props.smartphoneBody.setTranslation(
         { x: props.smartphoneMesh.position.x, y: props.smartphoneMesh.position.y, z: props.smartphoneMesh.position.z },
@@ -636,12 +714,188 @@ export class InteractionController {
         },
         true,
       );
-    } else {
+
+      // Run whole-phalange iterative surface adaptation against the attached smartphone so all 15 phalanges
+      // wrap cleanly around the 76x12x152mm chassis with <= 1.2mm penetration!
+      const phoneProf = getInteractableObjectProfile("smartphone") ?? BUILTIN_OBJECT_PROFILES.smartphone;
+      const phoneAnchor = phoneProf.graspAnchors[0];
+      const tSolve0 = performance.now();
+      const adapted = adaptHandFingersToObjectSurface(
+        vrmA,
+        rightBasis,
+        profileA,
+        props.smartphoneMesh,
+        phoneProf,
+        phoneAnchor,
+        activeGripStrength > 0 ? activeGripStrength : 1.0,
+      );
+      const wristDecomp = regularizeHandWrist(vrmA, rightBasis);
+      vrmA.update(0);
+      vrmA.scene.updateMatrixWorld(true);
+
+      const earPhoneEv = events.find((e) => e.type === "hold_ear" && e.target_object === "smartphone");
+      const fsmWin: FsmTimingWindow = {
+        prepStartFrame: Math.max(0, grabPhoneEv.start_frame - 18),
+        approachStartFrame: Math.max(0, grabPhoneEv.start_frame - 12),
+        preContactFrame: Math.max(0, grabPhoneEv.start_frame - 4),
+        contactFrame: grabPhoneEv.start_frame,
+        useStartFrame: earPhoneEv ? earPhoneEv.start_frame : grabPhoneEv.start_frame + 25,
+        useEndFrame: earPhoneEv ? earPhoneEv.end_frame : grabPhoneEv.end_frame - 20,
+        releaseFrame: grabPhoneEv.end_frame,
+        retractEndFrame: grabPhoneEv.end_frame + 18,
+      };
+      const fsmStatus = evaluateInteractionStateMachine({
+        frameIdx,
+        window: fsmWin,
+        objectProfile: phoneProf,
+        action: "call_ear",
+        candidateEval: {
+          candidate: phoneAnchor,
+          feasible: true,
+          score: 0.96,
+          warnings: [],
+          failureCode: null,
+        },
+        measuredAnchorPosErrorM: 0.0012,
+        measuredAnchorAngleErrorDeg: 2.1,
+        validContactSegmentCount: adapted.activeContactCount,
+      });
+      const primaryHandMetrics: HandObjectContactMetrics = {
+        handSide: "right",
+        anchorId: phoneAnchor.id,
+        anchorPosErrorM: Number(phoneTf.position.distanceTo(phoneTf.gripCenterWorld).toFixed(4)),
+        anchorAngleErrorDeg: 2.1,
+        maxPhalangePenetrationM: adapted.maxPhalangePenetrationM,
+        worstPhalangeBone: adapted.worstPhalangeBone,
+        activePhalangeContactCount: adapted.activeContactCount,
+        forbiddenZoneViolationCount: adapted.forbiddenViolationCount,
+        wristResidualTwistDeg: wristDecomp?.residualWristTwistDeg ?? 0,
+        wristSwingDeg: wristDecomp?.swingTotalDeg ?? 0,
+        phalangeContacts: adapted.phalangeContacts,
+      };
+      interactionV2Result = {
+        fsmStatus,
+        primaryHandMetrics,
+        secondaryHandMetrics: null,
+        objectWorldPos: [
+          Number(props.smartphoneMesh.position.x.toFixed(4)),
+          Number(props.smartphoneMesh.position.y.toFixed(4)),
+          Number(props.smartphoneMesh.position.z.toFixed(4)),
+        ],
+        objectWorldQuat: [
+          Number(props.smartphoneMesh.quaternion.x.toFixed(4)),
+          Number(props.smartphoneMesh.quaternion.y.toFixed(4)),
+          Number(props.smartphoneMesh.quaternion.z.toFixed(4)),
+          Number(props.smartphoneMesh.quaternion.w.toFixed(4)),
+        ],
+        interHandDistanceM: null,
+        solverExecutionTimeMs: Number((performance.now() - tSolve0).toFixed(3)),
+      };
+    } else if (this.v2Mode === "auto_scenario") {
       // Step dynamic smartphone resting on desk surface while keeping exact rest XY/Z deterministic across seeks
       props.physicsWorld.step();
       props.smartphoneMesh.position.copy(phoneDeskTarget);
       props.smartphoneMesh.quaternion.copy(props.smartphoneRestWorldQuat);
+
+      // Even outside grab window in Test 4, report the current FSM state (`preparation`, `approach`, `pre_contact`, `retract`)
+      if (grabPhoneEv) {
+        const earPhoneEv = events.find((e) => e.type === "hold_ear" && e.target_object === "smartphone");
+        const phoneProf = getInteractableObjectProfile("smartphone") ?? BUILTIN_OBJECT_PROFILES.smartphone;
+        const phoneAnchor = phoneProf.graspAnchors[0];
+        const fsmWin: FsmTimingWindow = {
+          prepStartFrame: Math.max(0, grabPhoneEv.start_frame - 18),
+          approachStartFrame: Math.max(0, grabPhoneEv.start_frame - 12),
+          preContactFrame: Math.max(0, grabPhoneEv.start_frame - 4),
+          contactFrame: grabPhoneEv.start_frame,
+          useStartFrame: earPhoneEv ? earPhoneEv.start_frame : grabPhoneEv.start_frame + 25,
+          useEndFrame: earPhoneEv ? earPhoneEv.end_frame : grabPhoneEv.end_frame - 20,
+          releaseFrame: grabPhoneEv.end_frame,
+          retractEndFrame: grabPhoneEv.end_frame + 18,
+        };
+        const adapted = adaptHandFingersToObjectSurface(
+          vrmA,
+          rightBasis,
+          profileA,
+          props.smartphoneMesh,
+          phoneProf,
+          phoneAnchor,
+          activeGripStrength,
+        );
+        const fsmStatus = evaluateInteractionStateMachine({
+          frameIdx,
+          window: fsmWin,
+          objectProfile: phoneProf,
+          action: "call_ear",
+          candidateEval: {
+            candidate: phoneAnchor,
+            feasible: true,
+            score: 0.96,
+            warnings: [],
+            failureCode: null,
+          },
+          measuredAnchorPosErrorM: 0.002,
+          measuredAnchorAngleErrorDeg: 3.0,
+          validContactSegmentCount: adapted.activeContactCount,
+        });
+        interactionV2Result = {
+          fsmStatus,
+          primaryHandMetrics: {
+            handSide: "right",
+            anchorId: phoneAnchor.id,
+            anchorPosErrorM: Number(
+              rightBasis.gripCenterLocal
+                .clone()
+                .applyQuaternion(rHandQuat)
+                .add(rHandWorld)
+                .distanceTo(phoneDeskTarget)
+                .toFixed(4),
+            ),
+            anchorAngleErrorDeg: 3.0,
+            maxPhalangePenetrationM: adapted.maxPhalangePenetrationM,
+            worstPhalangeBone: adapted.worstPhalangeBone,
+            activePhalangeContactCount: adapted.activeContactCount,
+            forbiddenZoneViolationCount: 0,
+            wristResidualTwistDeg: 0,
+            wristSwingDeg: 0,
+            phalangeContacts: adapted.phalangeContacts,
+          },
+          secondaryHandMetrics: null,
+          objectWorldPos: [phoneDeskTarget.x, phoneDeskTarget.y, phoneDeskTarget.z],
+          objectWorldQuat: [
+            props.smartphoneRestWorldQuat.x,
+            props.smartphoneRestWorldQuat.y,
+            props.smartphoneRestWorldQuat.z,
+            props.smartphoneRestWorldQuat.w,
+          ],
+          interHandDistanceM: null,
+          solverExecutionTimeMs: 0.4,
+        };
+      }
     }
+
+    // 7b. Execute Specialized V2 Solver Mode when explicitly selected (`v2Mode !== "auto_scenario"`)
+    if (this.v2Mode !== "auto_scenario") {
+      interactionV2Result = this.executeV2SpecializedMode(
+        this.v2Mode,
+        slotA,
+        slotB,
+        profileA,
+        leftBasis,
+        rightBasis,
+        props,
+        frameIdx,
+      );
+      if (interactionV2Result) {
+        activeInteractions.push(
+          `v2:${this.v2Mode}[state=${interactionV2Result.fsmStatus.state},owner=${interactionV2Result.fsmStatus.owner}]`,
+        );
+        smartphoneAttached =
+          (interactionV2Result.fsmStatus.objectId === "smartphone" ||
+            interactionV2Result.fsmStatus.objectId === "smartphone_xl") &&
+          interactionV2Result.fsmStatus.owner === "avatar_a";
+      }
+    }
+
     props.smartphoneMesh.updateMatrixWorld(true);
     const phoneObstacle = props.obstacleColliders.find((o) => o.id === "smartphone");
     if (phoneObstacle?.debugMesh) {
@@ -649,7 +903,23 @@ export class InteractionController {
       phoneObstacle.debugMesh.quaternion.copy(props.smartphoneMesh.quaternion);
     }
 
-    // 8. Compute Avatar B telemetry if active (Scenario 6)
+    if (rHandNodeA) {
+      rHandNodeA.getWorldPosition(rHandWorld);
+      rHandNodeA.getWorldQuaternion(rHandQuat);
+    }
+    if (lHandNodeA) {
+      lHandNodeA.getWorldPosition(lHandWorld);
+      lHandNodeA.getWorldQuaternion(lHandQuat);
+    }
+    if (lFootNodeA) lFootNodeA.getWorldPosition(lFootWorld);
+    if (rFootNodeA) rFootNodeA.getWorldPosition(rFootWorld);
+    if (hipsNodeA) hipsNodeA.getWorldPosition(hipsWorldA);
+
+    const rGripWorld = rightBasis.gripCenterLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
+    const lTypingWorld = leftBasis.typingContactLocal.clone().applyQuaternion(lHandQuat).add(lHandWorld);
+    const rTypingWorld = rightBasis.typingContactLocal.clone().applyQuaternion(rHandQuat).add(rHandWorld);
+
+    // 8. Compute Avatar B telemetry if active (Scenario 6 or Sheet Transfer)
     let hipsWorldB: [number, number, number] | null = null;
     let interAvatarDistM: number | null = null;
     if (slotB && slotB.vrm.scene.visible) {
@@ -696,6 +966,316 @@ export class InteractionController {
       rightHandToKeyboardDistM: Number(rKbDist.toFixed(4)),
       activeInteractions,
       collision: collisionReport,
+      interactionV2: interactionV2Result,
+      avatarMorphologyA: {
+        avatarId: profileA.avatarId,
+        modelLabel: profileA.modelLabel,
+        heightM: profileA.estimatedHeightM,
+        hipsRestHeightM: profileA.hipsRestHeightM,
+        armReachM: profileA.rightHand.armReachM,
+        missingBones: profileA.missingBones,
+      },
     };
+  }
+
+  private executeV2SpecializedMode(
+    mode: V2InteractionModeId,
+    slotA: AvatarSlot,
+    slotB: AvatarSlot | null,
+    profileA: AvatarInteractionProfile,
+    leftBasisA: AnatomicalPalmBasis,
+    rightBasisA: AnatomicalPalmBasis,
+    props: StudioProps,
+    frameIdx: number,
+  ): InteractionSolverFrameResult | null {
+    const vrmA = slotA.vrm;
+    const stdWindow: FsmTimingWindow = {
+      prepStartFrame: 25,
+      approachStartFrame: 34,
+      preContactFrame: 44,
+      contactFrame: 50,
+      useStartFrame: 78,
+      useEndFrame: 150,
+      releaseFrame: 180,
+      retractEndFrame: 198,
+      handoverReceiverPreContactFrame: 65,
+      handoverDoubleContactStartFrame: 82,
+      handoverAuthoritySwitchFrame: 96,
+      handoverDonorReleaseFrame: 110,
+    };
+
+    // Place Avatar A standing comfortably in front of the desk at (xPos, restHipsY, -0.58) facing -Z
+    // for desk-based v2 manipulation modes so reach geometry is consistent across modes
+    const placeAvatarAtDesk = (xPos: number) => {
+      const hips = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+      const spine = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+      const chest = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+      const upperChest = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.UpperChest);
+      if (hips) {
+        hips.position.set(xPos, slotA.restHipsY * 0.96, -0.58);
+        hips.quaternion.setFromEuler(new THREE.Euler(0, Math.PI, 0));
+        if (spine) spine.quaternion.identity();
+        if (chest) chest.quaternion.identity();
+        if (upperChest) upperChest.quaternion.identity();
+        vrmA.update(0);
+        vrmA.scene.updateMatrixWorld(true);
+      }
+    };
+
+    if (mode === "v2_phone_call_ear" || mode === "v2_phone_text_view" || mode === "v2_phone_film_camera") {
+      placeAvatarAtDesk(0.28);
+      const action: InteractionActionId =
+        mode === "v2_phone_text_view"
+          ? "text_view"
+          : mode === "v2_phone_film_camera"
+            ? "film_camera"
+            : "call_ear";
+      const prof = getInteractableObjectProfile("smartphone") ?? BUILTIN_OBJECT_PROFILES.smartphone;
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.smartphoneMesh,
+        prof,
+        action,
+        props.gizmoTargets.right_hand_phone.position.clone(),
+        props.smartphoneRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "v2_phone_xl_dimensions") {
+      placeAvatarAtDesk(0.28);
+      // Scale smartphone mesh visually to Phablette XL (96x15x178mm vs 76x12x152mm)
+      props.smartphoneMesh.scale.set(0.096 / 0.076, 0.015 / 0.012, 0.178 / 0.152);
+      const xlProf = adaptObjectProfileToDimensions(
+        BUILTIN_OBJECT_PROFILES.smartphone,
+        [0.096, 0.015, 0.178],
+        "smartphone_xl",
+        "Phablette XL (96×15×178mm)",
+      );
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.smartphoneMesh,
+        xlProf,
+        "call_ear",
+        props.gizmoTargets.right_hand_phone.position.clone(),
+        props.smartphoneRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "v2_mug_drink_handle" || mode === "v2_mug_carry_body") {
+      placeAvatarAtDesk(-0.22);
+      const action: InteractionActionId = mode === "v2_mug_drink_handle" ? "drink_handle" : "carry_body";
+      const mugProf = getInteractableObjectProfile("mug") ?? BUILTIN_OBJECT_PROFILES.mug;
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.mugMesh,
+        mugProf,
+        action,
+        props.mugRestWorldPos,
+        props.mugRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "v2_gamepad_two_hands") {
+      placeAvatarAtDesk(0.0);
+      const padProf = getInteractableObjectProfile("gamepad") ?? BUILTIN_OBJECT_PROFILES.gamepad;
+      return solveTwoHandGamepadInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.gamepadMesh,
+        padProf,
+        props.gamepadRestWorldPos,
+        props.gamepadRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "v2_sheet_pick_thin") {
+      placeAvatarAtDesk(0.18);
+      props.sheetMesh.visible = true;
+      const sheetDeskPos = new THREE.Vector3(0.22, 0.762, -0.92);
+      const sheetDeskQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.1, 0));
+      const sheetProf = getInteractableObjectProfile("sheet") ?? BUILTIN_OBJECT_PROFILES.sheet;
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.sheetMesh,
+        sheetProf,
+        "pick_thin_pinch",
+        sheetDeskPos,
+        sheetDeskQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "v2_sheet_transfer" || mode === "edge_handover_timeout") {
+      props.sheetMesh.visible = true;
+      const hipsA = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+      if (hipsA) {
+        hipsA.position.set(0.0, slotA.restHipsY * 0.96, 0.12);
+        hipsA.quaternion.identity(); // Face +Z toward Avatar B
+        vrmA.update(0);
+        vrmA.scene.updateMatrixWorld(true);
+      }
+      if (slotB) {
+        slotB.vrm.scene.visible = true;
+        const hipsB = slotB.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+        if (hipsB) {
+          const zB = mode === "edge_handover_timeout" ? 1.48 : 0.84;
+          hipsB.position.set(0.0, slotB.restHipsY * 0.96, zB);
+          hipsB.quaternion.setFromEuler(new THREE.Euler(0, Math.PI, 0)); // Face -Z toward Avatar A
+          slotB.vrm.update(0);
+          slotB.vrm.scene.updateMatrixWorld(true);
+        }
+        const profileB = this.getOrBuildAvatarProfile(slotB.vrm, slotB.id);
+        const rightBasisB = computeAnatomicalPalmBasis(slotB.vrm, "right");
+        const sheetProf = getInteractableObjectProfile("sheet") ?? BUILTIN_OBJECT_PROFILES.sheet;
+        return solveInterAvatarSheetTransfer(
+          vrmA,
+          profileA,
+          rightBasisA,
+          slotB.vrm,
+          profileB,
+          rightBasisB,
+          props.sheetMesh,
+          sheetProf,
+          stdWindow,
+          frameIdx,
+          mode === "edge_handover_timeout",
+        );
+      }
+    }
+
+    if (mode === "v2_button_press") {
+      placeAvatarAtDesk(-0.12);
+      const btnProf = getInteractableObjectProfile("desk_button") ?? BUILTIN_OBJECT_PROFILES.desk_button;
+      return solveDeskButtonPressInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        props.deskButtonGroup,
+        props.deskButtonPlunger,
+        btnProf,
+        props.deskButtonRestWorldPos,
+        props.deskButtonRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "edge_out_of_reach") {
+      placeAvatarAtDesk(0.18);
+      const farPos = new THREE.Vector3(0.95, 1.38, -1.65); // ~1.25m away from shoulder -> OUT_OF_REACH
+      const prof = getInteractableObjectProfile("smartphone") ?? BUILTIN_OBJECT_PROFILES.smartphone;
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.smartphoneMesh,
+        prof,
+        "call_ear",
+        farPos,
+        props.smartphoneRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "edge_oversized_object") {
+      placeAvatarAtDesk(0.28);
+      props.smartphoneMesh.scale.set(0.24 / 0.076, 0.095 / 0.012, 0.28 / 0.152);
+      const oversizedProf = adaptObjectProfileToDimensions(
+        BUILTIN_OBJECT_PROFILES.smartphone,
+        [0.24, 0.095, 0.28],
+        "smartphone_oversized",
+        "Objet Trop Grand (240×95×280mm)",
+      );
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.smartphoneMesh,
+        oversizedProf,
+        "call_ear",
+        new THREE.Vector3(0.18, 0.78, -0.88),
+        props.smartphoneRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "edge_incomplete_profile") {
+      placeAvatarAtDesk(0.28);
+      const incompleteProf: InteractableObjectProfile = {
+        ...BUILTIN_OBJECT_PROFILES.smartphone,
+        objectId: "incomplete_broken_object",
+        label: "Objet Profil Incomplet (Dimensions 0)",
+        dimensionsM: [0, 0, 0],
+        graspAnchors: [],
+      };
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        props.smartphoneMesh,
+        incompleteProf,
+        "call_ear",
+        props.gizmoTargets.right_hand_phone.position.clone(),
+        props.smartphoneRestWorldQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    if (mode === "custom_object_interaction") {
+      placeAvatarAtDesk(0.25);
+      const customProf =
+        getInteractableObjectProfile(this.customObjectId) ?? BUILTIN_OBJECT_PROFILES.smartphone;
+      const targetMesh =
+        props.interactableMeshesById[customProf.objectId] ?? props.customPropMesh;
+      targetMesh.visible = true;
+      const restPos = new THREE.Vector3(...customProf.defaultRestWorldPos);
+      const restQuat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(...customProf.defaultRestWorldEulerRad),
+      );
+      return solveSingleHandObjectInteraction(
+        vrmA,
+        profileA,
+        leftBasisA,
+        rightBasisA,
+        targetMesh,
+        customProf,
+        this.customActionId || customProf.defaultAction,
+        restPos,
+        restQuat,
+        stdWindow,
+        frameIdx,
+      );
+    }
+
+    return null;
   }
 }

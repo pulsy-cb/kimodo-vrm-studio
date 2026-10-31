@@ -19,6 +19,7 @@ import argparse
 import json
 import mimetypes
 import os
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -28,6 +29,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from backend.schemas import GraspComputeRequest, compute_grasp_candidates
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 LOCAL_DIR = ROOT_DIR / ".local"
 TOKEN_FILE = LOCAL_DIR / "api_token.txt"
@@ -92,6 +97,11 @@ def create_proxy_app() -> FastAPI:
                 content={"detail": "Forbidden path."},
             )
         return await call_next(request)
+
+    @app.post("/api/v1/grasp/compute")
+    @app.post("/api/api/v1/grasp/compute")
+    async def local_grasp_compute(req: GraspComputeRequest):
+        return compute_grasp_candidates(req)
 
     @app.api_route("/api/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
     async def proxy_modal_api(subpath: str, request: Request) -> Response:

@@ -51,9 +51,14 @@
 
           <section class="panel-section">
             <div class="section-header">
-              <h2>2. Avatars VRM &amp; Diagnostic</h2>
+              <h2>2. Avatars VRM, Morphologies &amp; Diagnostic</h2>
               <span id="avatar-count-badge" class="tag">1 avatar</span>
             </div>
+            <label class="field-label" for="avatar-model-select">Morphologie Avatar A (Test multi-proportions VRM 1.0)</label>
+            <select id="avatar-model-select" data-testid="avatar-model-select">
+              <option value="/models/VRM1_Constraint_Twist_Sample.vrm">Avatar 1 — VRM1_Constraint_Twist_Sample (1.60m, 52 os)</option>
+              <option value="/models/Seed-san.vrm">Avatar 2 — Seed-san Officiel (1.56m, 51 os, sans upperChest)</option>
+            </select>
             <div class="row-buttons">
               <label class="btn btn-secondary file-btn">
                 Importer .VRM local
@@ -61,6 +66,9 @@
               </label>
               <button id="btn-reset-pose" class="btn btn-secondary" data-testid="btn-reset-pose">
                 Reset T-Pose
+              </button>
+              <button id="btn-camera-hand-closeup" class="btn btn-secondary" data-testid="btn-camera-hand-closeup" title="Caméra gros plan sur la main et l'objet actif">
+                🔍 Gros Plan Main
               </button>
             </div>
             <div class="toggle-grid">
@@ -90,7 +98,7 @@
               </label>
               <label class="checkbox-label">
                 <input id="chk-debug-hands" type="checkbox" data-testid="chk-debug-hands" />
-                Axes Paumes &amp; Grips (Debug)
+                Axes Paumes, 15 Phalanges &amp; Ancres
               </label>
             </div>
             <div id="collision-diagnostic-box" class="mono-box" data-testid="collision-diagnostic-box">
@@ -100,7 +108,51 @@
 
           <section class="panel-section">
             <div class="section-header">
-              <h2>3. Cibles 3D &amp; Génération Modal L4</h2>
+              <h2>3. Interactions V2, FSM &amp; Extensibilité</h2>
+              <span id="fsm-state-badge" class="tag" data-testid="fsm-state-badge">FSM: preparation</span>
+            </div>
+            <label class="field-label" for="v2-mode-select">Solveur Spécialisé / Cas d'Interaction ou Cas Limite</label>
+            <select id="v2-mode-select" data-testid="v2-mode-select">
+              <option value="auto_scenario">Auto — Scénario Actif (Tests 1 à 6)</option>
+              <option value="v2_phone_call_ear">Smartphone — Appel Oreille (Power Wrap)</option>
+              <option value="v2_phone_text_view">Smartphone — Lecture SMS (Lateral Side + Pouce)</option>
+              <option value="v2_phone_film_camera">Smartphone — Visée Caméra (Pinch Latéral)</option>
+              <option value="v2_phone_xl_dimensions">Phablette XL 96×15×178mm (Niveau 1: Échelle)</option>
+              <option value="v2_mug_drink_handle">Tasse / Mug — Boire par l'Anse (Handle Hook)</option>
+              <option value="v2_mug_carry_body">Tasse / Mug — Transport par le Corps (Power Wrap)</option>
+              <option value="v2_gamepad_two_hands">Gamepad — Manipulation Bimanuelle (2 Mains + Sticks)</option>
+              <option value="v2_sheet_transfer">Feuille A4 — Échange Inter-Avatars (A → B, Maillage Mince)</option>
+              <option value="v2_sheet_pick_thin">Feuille A4 — Saisie Fine sur Bureau (Pinch 1.8mm)</option>
+              <option value="v2_button_press">Bouton de Bureau — Appui Index Gauche (Surface Press)</option>
+              <option value="edge_out_of_reach">Cas Limite — Cible Hors de Portée (OUT_OF_REACH)</option>
+              <option value="edge_oversized_object">Cas Limite — Objet Trop Grand (OBJECT_TOO_LARGE)</option>
+              <option value="edge_incomplete_profile">Cas Limite — Profil Incomplet (INCOMPLETE_PROFILE)</option>
+              <option value="edge_handover_timeout">Cas Limite — Timeout Receveur Échange (RECOVERY)</option>
+              <option value="custom_object_interaction">Objet Personnalisé / Importé JSON (Niveaux 2 &amp; 3)</option>
+            </select>
+            <div class="row-buttons" style="margin-top:6px;">
+              <button id="btn-export-profile-json" class="btn btn-secondary btn-sm" data-testid="btn-export-profile-json">
+                Exporter Profil JSON
+              </button>
+              <button id="btn-import-profile-json" class="btn btn-secondary btn-sm" data-testid="btn-import-profile-json">
+                Appliquer JSON
+              </button>
+              <button id="btn-compute-grasp-api" class="btn btn-secondary btn-sm" data-testid="btn-compute-grasp-api" title="Appelle POST /api/v1/grasp/compute">
+                API /grasp/compute
+              </button>
+            </div>
+            <textarea
+              id="profile-json-textarea"
+              rows="3"
+              placeholder="InteractableObjectProfile JSON (édition d'ancres ou import d'un nouvel objet)..."
+              data-testid="profile-json-textarea"
+              style="margin-top:6px; font-family:monospace; font-size:11px;"
+            ></textarea>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>4. Cibles 3D &amp; Génération Modal L4</h2>
               <span id="gizmo-active-label" class="tag">Gizmo actif</span>
             </div>
             <label class="field-label" for="gizmo-target-select">Cible interactive manipulable (TransformControls)</label>

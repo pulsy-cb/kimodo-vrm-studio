@@ -20,9 +20,18 @@ const MODELS_DIR = path.join(ROOT_DIR, "frontend", "public", "models");
 const DEST_VRM = path.join(MODELS_DIR, "VRM1_Constraint_Twist_Sample.vrm");
 const DEST_ATTR = path.join(MODELS_DIR, "ATTRIBUTION.txt");
 
-const VRM_URL =
-  "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/samples/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm";
-const EXPECTED_SHA256 = "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2";
+const MODELS = [
+  {
+    filename: "VRM1_Constraint_Twist_Sample.vrm",
+    url: "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/samples/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm",
+    expectedSha256: "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2",
+  },
+  {
+    filename: "Seed-san.vrm",
+    url: "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/samples/Seed-san/vrm/Seed-san.vrm",
+    expectedSha256: "624d0d554bc205bbdc33e22a68a2c3c20edebb3e573011ead8878a65e5329b23",
+  },
+];
 
 function parseGlbJsonChunk(buf) {
   const magic = buf.toString("ascii", 0, 4);
@@ -44,56 +53,64 @@ function parseGlbJsonChunk(buf) {
 
 async function main() {
   fs.mkdirSync(MODELS_DIR, { recursive: true });
+  const attributionBlocks = [];
 
-  let buf = null;
-  if (fs.existsSync(DEST_VRM)) {
-    const existing = fs.readFileSync(DEST_VRM);
-    const sha = crypto.createHash("sha256").update(existing).digest("hex");
-    if (sha === EXPECTED_SHA256) {
-      buf = existing;
-      console.log(`[fetch-vrm] Existing VRM1_Constraint_Twist_Sample.vrm verified (SHA256=${sha.slice(0, 16)}...)`);
+  for (const spec of MODELS) {
+    const destPath = path.join(MODELS_DIR, spec.filename);
+    let buf = null;
+    let sha = "";
+
+    if (fs.existsSync(destPath)) {
+      const existing = fs.readFileSync(destPath);
+      sha = crypto.createHash("sha256").update(existing).digest("hex");
+      if (!spec.expectedSha256 || sha === spec.expectedSha256) {
+        buf = existing;
+        console.log(`[fetch-vrm] Existing ${spec.filename} verified (SHA256=${sha.slice(0, 16)}...)`);
+      }
     }
+
+    if (!buf) {
+      console.log(`[fetch-vrm] Downloading ${spec.url} ...`);
+      const res = await fetch(spec.url);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} when fetching ${spec.filename}`);
+      }
+      buf = Buffer.from(await res.arrayBuffer());
+      sha = crypto.createHash("sha256").update(buf).digest("hex");
+      if (spec.expectedSha256 && sha !== spec.expectedSha256) {
+        throw new Error(`SHA256 mismatch for ${spec.filename}: expected ${spec.expectedSha256}, got ${sha}`);
+      }
+      fs.writeFileSync(destPath, buf);
+      console.log(`[fetch-vrm] Saved ${destPath} (${buf.length} bytes, SHA256=${sha})`);
+    }
+
+    const gltf = parseGlbJsonChunk(buf);
+    const vrmMeta = gltf?.extensions?.VRMC_vrm?.meta;
+    if (!vrmMeta || vrmMeta.allowRedistribution !== true) {
+      throw new Error(`VRM meta for ${spec.filename} does not explicitly allow redistribution: ${JSON.stringify(vrmMeta)}`);
+    }
+
+    attributionBlocks.push(
+      [
+        `Model Name: ${spec.filename}`,
+        `Name in VRMC_vrm.meta: ${vrmMeta.name}`,
+        `Authors: ${(vrmMeta.authors || []).join(", ")}`,
+        `Source Repository: https://github.com/vrm-c/vrm-specification`,
+        `Pinned Commit SHA: 94e82dd346fa6cf0337c4421728640e5252dd38e`,
+        `Direct Source URL: ${spec.url}`,
+        `SHA-256: ${sha}`,
+        `License URL: ${vrmMeta.licenseUrl}`,
+        `allowRedistribution: ${vrmMeta.allowRedistribution}`,
+        `modification: ${vrmMeta.modification}`,
+        `creditNotation: ${vrmMeta.creditNotation}`,
+        `commercialUsage: ${vrmMeta.commercialUsage}`,
+        "",
+      ].join("\n"),
+    );
   }
 
-  if (!buf) {
-    console.log(`[fetch-vrm] Downloading ${VRM_URL} ...`);
-    const res = await fetch(VRM_URL);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} when fetching VRM sample`);
-    }
-    buf = Buffer.from(await res.arrayBuffer());
-    const sha = crypto.createHash("sha256").update(buf).digest("hex");
-    if (sha !== EXPECTED_SHA256) {
-      throw new Error(`SHA256 mismatch: expected ${EXPECTED_SHA256}, got ${sha}`);
-    }
-    fs.writeFileSync(DEST_VRM, buf);
-    console.log(`[fetch-vrm] Saved ${DEST_VRM} (${buf.length} bytes, SHA256=${sha})`);
-  }
-
-  const gltf = parseGlbJsonChunk(buf);
-  const vrmMeta = gltf?.extensions?.VRMC_vrm?.meta;
-  if (!vrmMeta || vrmMeta.allowRedistribution !== true) {
-    throw new Error(`VRM meta does not explicitly allow redistribution: ${JSON.stringify(vrmMeta)}`);
-  }
-
-  const attributionText = [
-    "Model Name: VRM1_Constraint_Twist_Sample.vrm",
-    `Name in VRMC_vrm.meta: ${vrmMeta.name}`,
-    `Authors: ${(vrmMeta.authors || []).join(", ")}`,
-    `Source Repository: https://github.com/vrm-c/vrm-specification`,
-    `Pinned Commit SHA: 94e82dd346fa6cf0337c4421728640e5252dd38e`,
-    `Direct Source URL: ${VRM_URL}`,
-    `SHA-256: ${EXPECTED_SHA256}`,
-    `License URL: ${vrmMeta.licenseUrl}`,
-    `allowRedistribution: ${vrmMeta.allowRedistribution}`,
-    `modification: ${vrmMeta.modification}`,
-    `creditNotation: ${vrmMeta.creditNotation}`,
-    `commercialUsage: ${vrmMeta.commercialUsage}`,
-    "",
-  ].join("\n");
-
-  fs.writeFileSync(DEST_ATTR, attributionText, "utf8");
-  console.log(`[fetch-vrm] Audited VRMC_vrm.meta (allowRedistribution=${vrmMeta.allowRedistribution}) and wrote ATTRIBUTION.txt`);
+  fs.writeFileSync(DEST_ATTR, attributionBlocks.join("\n---\n\n"), "utf8");
+  console.log(`[fetch-vrm] Audited all VRM models and updated ATTRIBUTION.txt`);
 }
 
 main().catch((err) => {

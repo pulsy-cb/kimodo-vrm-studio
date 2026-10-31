@@ -215,8 +215,8 @@ export function computeAnatomicalPalmBasis(vrm: VRM | null, side: HandSide): Ana
 
   const gripCenterLocal = distalAxisLocal
     .clone()
-    .multiplyScalar(middleLen * 0.62)
-    .addScaledVector(palmNormalLocal, 0.020);
+    .multiplyScalar(middleLen * 0.68)
+    .addScaledVector(palmNormalLocal, 0.033);
 
   const typingContactLocal = distalAxisLocal
     .clone()
@@ -556,7 +556,48 @@ export function solveArmIkWithPalmOrientation(
   const qHandBlendedWorld = slerpShortestArc(qHandAnimWorld, qHandTargetWorld, w);
 
   // 5. Decompose & clamp wrist rotation + transfer forearm pronation/supination roll onto LowerArm
-  const decomp = decomposeAndClampWristRotation(qMidAfterIkWorld, qHandBlendedWorld, basis, limits);
+  let decomp = decomposeAndClampWristRotation(qMidAfterIkWorld, qHandBlendedWorld, basis, limits);
+
+  // 6. Second-pass lever-arm compensation: because clamping wrist swing changes the direction of
+  // `contactOffsetLocal`, re-compute `wristTargetWorld` using the clamped hand orientation `decomp.qHandWorldNew`
+  // so that `pWrist + R(qHandClamped)*contactOffsetLocal` lands on `contactTargetWorld` to within ~1mm!
+  if (contactOffsetLocal.lengthSq() > 1e-6 && w > 0.2) {
+    const exactWorldOffset = contactOffsetLocal.clone().applyQuaternion(decomp.qHandWorldNew);
+    const refinedWristTarget = contactTargetWorld.clone().sub(exactWorldOffset);
+    const pGoal2 = pEff.clone().lerp(refinedWristTarget, w);
+    const rootToGoal2 = pGoal2.clone().sub(pRoot);
+    const dist2 = THREE.MathUtils.clamp(rootToGoal2.length(), minReach, maxReach);
+    if (rootToGoal2.lengthSq() > 1e-8) {
+      rootToGoal2.normalize().multiplyScalar(dist2);
+    }
+    const pTarget2 = pRoot.clone().add(rootToGoal2);
+    const cosAlpha2 = THREE.MathUtils.clamp(
+      (l1 * l1 + dist2 * dist2 - l2 * l2) / (2 * l1 * dist2),
+      -1.0,
+      1.0,
+    );
+    const alpha2 = Math.acos(cosAlpha2);
+    const dirToTarget2 = pTarget2.clone().sub(pRoot).normalize();
+    const desiredUpperDir2 = dirToTarget2.clone().applyAxisAngle(planeNormal, alpha2).normalize();
+    const qUpperDelta2 = new THREE.Quaternion().setFromUnitVectors(currentUpperDir, desiredUpperDir2);
+    const qRootFull2 = qUpperDelta2.multiply(qRootWorld).normalize();
+    worldToLocalQuaternion(root, slerpShortestArc(qRootAnimWorld, qRootFull2, w), root.quaternion);
+    root.updateMatrixWorld(true);
+
+    mid.getWorldPosition(pMid);
+    eff.getWorldPosition(pEff);
+    const curLower2 = pEff.clone().sub(pMid).normalize();
+    const desLower2 = pTarget2.clone().sub(pMid).normalize();
+    const qLowerDelta2 = new THREE.Quaternion().setFromUnitVectors(curLower2, desLower2);
+    const qMidWorld2 = new THREE.Quaternion();
+    mid.getWorldQuaternion(qMidWorld2);
+    const qMidAfter2 = slerpShortestArc(
+      qMidAnimWorld,
+      qLowerDelta2.multiply(qMidWorld2).normalize(),
+      w,
+    );
+    decomp = decomposeAndClampWristRotation(qMidAfter2, qHandBlendedWorld, basis, limits);
+  }
 
   worldToLocalQuaternion(mid, decomp.qLowerArmWorldNew, mid.quaternion);
   mid.updateMatrixWorld(true);
@@ -754,14 +795,14 @@ export function applyAnatomicalFingerCurl(
  * Pre-defined ergonomic finger curl profiles for Smartphone Grip, Laptop Typing, and Seated Lap Rest.
  */
 export const SMARTPHONE_GRIP_PROFILE: FingerCurlProfile = {
-  // Wrap 4 fingers around the 7.6cm wide smartphone body (proximal ~42 deg, intermediate ~56 deg, distal ~38 deg)
-  index: [0.72, 0.96, 0.64],
-  middle: [0.76, 1.00, 0.68],
-  ring: [0.78, 1.02, 0.68],
-  little: [0.74, 0.96, 0.62],
+  // Wrap 4 fingers around the 7.6cm wide smartphone body with proximal clearance so proximal phalanges never pierce the case
+  index: [0.46, 0.72, 0.48],
+  middle: [0.48, 0.74, 0.50],
+  ring: [0.48, 0.74, 0.50],
+  little: [0.44, 0.68, 0.46],
   // Thumb opposes onto the opposite edge of the smartphone case
-  thumbOpposition: 0.58,
-  thumbFlexion: [0.34, 0.52, 0.42],
+  thumbOpposition: 0.44,
+  thumbFlexion: [0.22, 0.36, 0.28],
   spread: [0.04, 0.01, -0.02, -0.05],
 };
 

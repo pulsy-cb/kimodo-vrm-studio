@@ -17,29 +17,37 @@ kimodo-vrm-studio/
 ├── frontend/
 │   ├── index.html          # Interface technique du studio 3D
 │   ├── public/
-│   │   ├── models/         # VRM1_Constraint_Twist_Sample.vrm (VRM Public License 1.0, redistribuable)
+│   │   ├── models/         # VRM1_Constraint_Twist_Sample.vrm & Seed-san.vrm (redistribuables, morphologies distinctes)
 │   │   └── test_outputs/   # Les 6 scénarios générés sur GPU L4 (.bvh, .npz, .json + scenarios_manifest.json)
 │   └── src/
-│       ├── main.ts                  # Scène Three.js, OrbitControls, TransformControls, Timeline & API Cloud
-│       ├── sceneProps.ts            # Mobilier métrique exact + colliders composites Rapier3D + debug wireframes
-│       ├── collisionSystem.ts       # Rig articulé 16-os Rapier3D, KinematicCharacterController, audit SkinnedMesh & dé-pénétration
-│       ├── handGripSystem.ts        # Base anatomique des paumes, décomposition Swing-Twist, pronation avant-bras & GripController
-│       ├── retargeter.ts            # KimodoVRMRetargeter (vrm_json + parseur .BVH direct, 1 ou 2 avatars)
-│       └── interactionController.ts # Solveur IK VRM bras+paume, GrabManager smartphone, frappe clavier, assise/lit
+│       ├── main.ts                      # Scène Three.js, OrbitControls, TransformControls, Timeline, UI V2 & API Cloud
+│       ├── sceneProps.ts                # Mobilier métrique exact + objets V2 (Mug, Gamepad, Sheet, DeskButton) + Rapier3D
+│       ├── avatarInteractionProfile.ts  # Calibration morphologique par avatar (15 phalanges, VRM0/1, os optionnels)
+│       ├── interactableObjectProfile.ts # Profils d'objets déclaratifs v2.0.0, MeshBVH/OBB, extensibilité 3 niveaux
+│       ├── interactionStateMachine.ts   # Automate 8 états (FSM) & autorité unique de transformation (0 saut, 0 air-lerp)
+│       ├── specializedSolvers.ts        # Solveurs V2 (15 phalanges, Gamepad 2 mains, échange A->B, bouton, frappe 10 zones)
+│       ├── collisionSystem.ts           # Rig articulé 16-os Rapier3D, KinematicCharacterController, audit SkinnedMesh
+│       ├── handGripSystem.ts            # Base anatomique des paumes, décomposition Swing-Twist, pronation avant-bras
+│       ├── retargeter.ts                # KimodoVRMRetargeter (vrm_json + parseur .BVH direct, 1 ou 2 avatars)
+│       └── interactionController.ts     # Orchestrateur IK VRM, GrabManager & intégration des 16 modes d'interaction V2
 ├── docs/
-│   ├── collision-system.md          # Documentation technique du moteur de collision articulé Rapier3D + VRM
-│   └── hand-interaction-system.md   # Documentation biomécanique des mains, poignets, avant-bras & saisies d'objets
+│   ├── collision-system.md              # Documentation technique du moteur de collision articulé Rapier3D + VRM
+│   ├── hand-interaction-system.md       # Documentation biomécanique des mains, poignets, avant-bras & saisies d'objets
+│   ├── interaction-v2-validation.md     # Rapport de validation V2 (13 sections, 10 étapes, preuves chiffrées & visuelles)
+│   └── adding-an-interactable-object.md # Guide d'extensibilité à 3 niveaux (échelle, synthèse OBB/BVH, JSON & API)
 ├── scripts/
-│   ├── fetch-vrm.mjs            # Téléchargement et audit SHA256/licence de l'avatar VRM 1.0
-│   ├── serve_studio.py          # Serveur loopback sécurisé (127.0.0.1:5192) + reverse-proxy Modal L4
-│   ├── start_public_tunnel.sh   # Démarrage autonome du serveur + tunnel Cloudflare (trycloudflare.com)
-│   └── stop_public_tunnel.sh    # Arrêt propre scopé par fichiers PID (.local/*.pid)
+│   ├── fetch-vrm.mjs                # Téléchargement et audit SHA256/licence des avatars VRM 1.0 (VRM1 Sample & Seed-san)
+│   ├── serve_studio.py              # Serveur loopback sécurisé (127.0.0.1:5192) + /api/v1/grasp/compute + proxy Modal
+│   ├── generate_v2_contact_sheets.py# Génération des planches-contacts visuelles V2 (.local/interaction-v2/)
+│   ├── start_public_tunnel.sh       # Démarrage autonome du serveur + tunnel Cloudflare (trycloudflare.com)
+│   └── stop_public_tunnel.sh        # Arrêt propre scopé par fichiers PID (.local/*.pid)
 └── tests/
-    ├── test_backend_units.py          # Tests unitaires pytest (schémas, IK SOMA77, calibration BVH/NPZ)
-    ├── test_collision_wasm.mjs        # Tests unitaires réels Rapier3D WASM (sans mock)
-    ├── test_hand_grip.mjs             # Tests unitaires biomécaniques mains/poignets/saisies sur le vrai VRM (8/8)
-    ├── run_all_scenarios.py           # Génération réelle et audit des 6 scénarios sur GPU Modal
-    └── verify_frontend_playwright.mjs # Vérification Playwright headless (6 scènes, collisions BEFORE/AFTER, captures)
+    ├── test_backend_units.py            # Tests unitaires pytest (schémas, IK SOMA77, BVH/NPZ, /api/v1/grasp/compute)
+    ├── test_collision_wasm.mjs          # Tests unitaires réels Rapier3D WASM (sans mock)
+    ├── test_hand_grip.mjs               # Tests unitaires biomécaniques mains/poignets/saisies sur le vrai VRM (8/8)
+    ├── test_interaction_v2_all_steps.mjs# Suite de validation E2E WebGL des 10 étapes d'interaction V2 & cas limites
+    ├── run_all_scenarios.py             # Génération réelle et audit des 6 scénarios sur GPU Modal
+    └── verify_frontend_playwright.mjs   # Vérification Playwright headless (6 scènes, collisions BEFORE/AFTER, captures)
 ```
 
 ---

@@ -107,6 +107,8 @@ export interface CollisionFrameReport {
   diagnostics: string[];
 }
 
+import type { InteractionSolverFrameResult } from "./specializedSolvers";
+
 export interface FrameTelemetry {
   scenarioId: string;
   frameIndex: number;
@@ -127,4 +129,13 @@ export interface FrameTelemetry {
   rightHandToKeyboardDistM: number;
   activeInteractions: string[];
   collision?: CollisionFrameReport;
+  interactionV2?: InteractionSolverFrameResult | null;
+  avatarMorphologyA?: {
+    avatarId: string;
+    modelLabel: string;
+    heightM: number;
+    hipsRestHeightM: number;
+    armReachM: number;
+    missingBones: string[];
+  };
 }

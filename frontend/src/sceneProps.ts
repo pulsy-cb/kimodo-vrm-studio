@@ -14,7 +14,18 @@ import * as THREE from "three";
 
 export interface ObstacleColliderInfo {
   id: string;
-  category: "floor" | "desk" | "laptop" | "chair" | "bed" | "smartphone";
+  category:
+    | "floor"
+    | "desk"
+    | "laptop"
+    | "chair"
+    | "bed"
+    | "smartphone"
+    | "mug"
+    | "gamepad"
+    | "sheet"
+    | "desk_button"
+    | "custom";
   supportTopY?: number;
   collider: RAPIER.Collider;
   body: RAPIER.RigidBody;
@@ -28,6 +39,23 @@ export interface StudioProps {
   smartphoneMesh: THREE.Group;
   smartphoneRestWorldPos: THREE.Vector3;
   smartphoneRestWorldQuat: THREE.Quaternion;
+  mugMesh: THREE.Group;
+  mugRestWorldPos: THREE.Vector3;
+  mugRestWorldQuat: THREE.Quaternion;
+  gamepadMesh: THREE.Group;
+  gamepadRestWorldPos: THREE.Vector3;
+  gamepadRestWorldQuat: THREE.Quaternion;
+  sheetMesh: THREE.Group;
+  sheetRestWorldPos: THREE.Vector3;
+  sheetRestWorldQuat: THREE.Quaternion;
+  deskButtonGroup: THREE.Group;
+  deskButtonPlunger: THREE.Mesh;
+  deskButtonRestWorldPos: THREE.Vector3;
+  deskButtonRestWorldQuat: THREE.Quaternion;
+  customPropMesh: THREE.Group;
+  customPropRestWorldPos: THREE.Vector3;
+  customPropRestWorldQuat: THREE.Quaternion;
+  interactableMeshesById: Record<string, THREE.Group>;
   chairGroup: THREE.Group;
   bedGroup: THREE.Group;
   gizmoGroup: THREE.Group;
@@ -548,6 +576,158 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
     right_hand_kb: makeTargetSphere("right_hand_kb", [0.12, 0.78, -1.05], 0xd2a8ff),
     chair_seat: makeTargetSphere("chair_seat", [0.0, 0.48, -0.65], 0xf0883e),
     bed_center: makeTargetSphere("bed_center", [2.0, 0.54, 0.0], 0xff7b72),
+    mug_target: makeTargetSphere("mug_target", [-0.36, 0.799, -0.96], 0xf59e0b),
+    gamepad_target: makeTargetSphere("gamepad_target", [0.12, 0.785, -0.80], 0xa855f7),
+    button_target: makeTargetSphere("button_target", [-0.28, 0.764, -0.94], 0xef4444),
+  };
+
+  // 8. Mug (`Mug`) with cylindrical body + side handle (+X) at (-0.36, 0.799, -0.96)
+  const mugMesh = new THREE.Group();
+  mugMesh.name = "Mug";
+  const mugRestWorldPos = new THREE.Vector3(-0.36, 0.799, -0.96);
+  const mugRestWorldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.35, 0));
+  mugMesh.position.copy(mugRestWorldPos);
+  mugMesh.quaternion.copy(mugRestWorldQuat);
+  rootGroup.add(mugMesh);
+
+  const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.1 });
+  const coffeeMat = new THREE.MeshStandardMaterial({ color: 0x3b1f0e, roughness: 0.2, metalness: 0.05 });
+  const mugCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.039, 0.098, 24), ceramicMat);
+  mugCyl.castShadow = true;
+  mugMesh.add(mugCyl);
+
+  const coffeeLiquid = new THREE.Mesh(new THREE.CircleGeometry(0.037, 20), coffeeMat);
+  coffeeLiquid.rotation.x = -Math.PI / 2;
+  coffeeLiquid.position.y = 0.042;
+  mugMesh.add(coffeeLiquid);
+
+  const mugHandle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.028, 0.0065, 12, 24, Math.PI * 1.15),
+    ceramicMat,
+  );
+  mugHandle.rotation.z = -Math.PI * 0.575;
+  mugHandle.position.set(0.042, 0.0, 0.0);
+  mugHandle.castShadow = true;
+  mugMesh.add(mugHandle);
+
+  // 9. Gamepad (`Gamepad`) dual-grip controller at (0.12, 0.785, -0.80)
+  const gamepadMesh = new THREE.Group();
+  gamepadMesh.name = "Gamepad";
+  const gamepadRestWorldPos = new THREE.Vector3(0.12, 0.785, -0.80);
+  const gamepadRestWorldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0));
+  gamepadMesh.position.copy(gamepadRestWorldPos);
+  gamepadMesh.quaternion.copy(gamepadRestWorldQuat);
+  rootGroup.add(gamepadMesh);
+
+  const padBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.45 });
+  const padAccentMat = new THREE.MeshStandardMaterial({
+    color: 0x6366f1,
+    emissive: 0x4f46e5,
+    emissiveIntensity: 0.35,
+    roughness: 0.25,
+  });
+  const padCore = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.026, 0.068), padBodyMat);
+  padCore.castShadow = true;
+  gamepadMesh.add(padCore);
+
+  const leftHorn = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.058, 8, 12), padBodyMat);
+  leftHorn.rotation.x = Math.PI * 0.42;
+  leftHorn.rotation.z = -0.18;
+  leftHorn.position.set(-0.062, -0.006, 0.018);
+  gamepadMesh.add(leftHorn);
+
+  const rightHorn = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.058, 8, 12), padBodyMat);
+  rightHorn.rotation.x = Math.PI * 0.42;
+  rightHorn.rotation.z = 0.18;
+  rightHorn.position.set(0.062, -0.006, 0.018);
+  gamepadMesh.add(rightHorn);
+
+  const stickL = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.006, 0.014, 12), padAccentMat);
+  stickL.position.set(-0.032, 0.018, 0.008);
+  gamepadMesh.add(stickL);
+
+  const stickR = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.006, 0.014, 12), padAccentMat);
+  stickR.position.set(0.032, 0.018, -0.006);
+  gamepadMesh.add(stickR);
+
+  // 10. Sheet (`Sheet` — Thin Mesh A4 Document 210x1.8x297mm) for single-hand pinch & inter-avatar handover
+  const sheetMesh = new THREE.Group();
+  sheetMesh.name = "Sheet";
+  const sheetRestWorldPos = new THREE.Vector3(0.02, 1.02, 0.48);
+  const sheetRestWorldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0, 0));
+  sheetMesh.position.copy(sheetRestWorldPos);
+  sheetMesh.quaternion.copy(sheetRestWorldQuat);
+  sheetMesh.visible = false; // Enabled automatically in handover / sheet scenarios
+  rootGroup.add(sheetMesh);
+
+  const paperMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.65,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const headerMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 });
+  const paperBox = new THREE.Mesh(new THREE.BoxGeometry(0.210, 0.0018, 0.297), paperMat);
+  paperBox.castShadow = true;
+  sheetMesh.add(paperBox);
+
+  const headerStripe = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.0022, 0.018), headerMat);
+  headerStripe.position.set(0, 0.0005, -0.105);
+  sheetMesh.add(headerStripe);
+
+  // 11. Desk Push-Button (`DeskButton`) at (-0.28, 0.764, -0.94)
+  const deskButtonGroup = new THREE.Group();
+  deskButtonGroup.name = "DeskButton";
+  const deskButtonRestWorldPos = new THREE.Vector3(-0.28, 0.764, -0.94);
+  const deskButtonRestWorldQuat = new THREE.Quaternion();
+  deskButtonGroup.position.copy(deskButtonRestWorldPos);
+  rootGroup.add(deskButtonGroup);
+
+  const btnBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.034, 0.016, 20),
+    darkMetalMat,
+  );
+  btnBase.position.y = -0.004;
+  deskButtonGroup.add(btnBase);
+
+  const btnCapMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+  });
+  const deskButtonPlunger = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.024, 0.014, 20),
+    btnCapMat,
+  );
+  deskButtonPlunger.position.y = 0.010;
+  deskButtonGroup.add(deskButtonPlunger);
+
+  // 12. Custom Imported / Level-2 / Level-3 Prop (`CustomProp`)
+  const customPropMesh = new THREE.Group();
+  customPropMesh.name = "CustomProp";
+  const customPropRestWorldPos = new THREE.Vector3(0.35, 0.78, -0.96);
+  const customPropRestWorldQuat = new THREE.Quaternion();
+  customPropMesh.position.copy(customPropRestWorldPos);
+  customPropMesh.visible = false;
+  rootGroup.add(customPropMesh);
+
+  const customBoxMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.08, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 }),
+  );
+  customBoxMesh.castShadow = true;
+  customPropMesh.add(customBoxMesh);
+
+  const interactableMeshesById: Record<string, THREE.Group> = {
+    smartphone: smartphoneMesh,
+    smartphone_xl: smartphoneMesh,
+    mug: mugMesh,
+    gamepad: gamepadMesh,
+    sheet: sheetMesh,
+    desk_button: deskButtonGroup,
+    laptop_keyboard: laptopGroup,
+    custom_prop: customPropMesh,
   };
 
   return {
@@ -557,6 +737,23 @@ export async function createStudioRoomAndPhysics(scene: THREE.Scene): Promise<St
     smartphoneMesh,
     smartphoneRestWorldPos,
     smartphoneRestWorldQuat,
+    mugMesh,
+    mugRestWorldPos,
+    mugRestWorldQuat,
+    gamepadMesh,
+    gamepadRestWorldPos,
+    gamepadRestWorldQuat,
+    sheetMesh,
+    sheetRestWorldPos,
+    sheetRestWorldQuat,
+    deskButtonGroup,
+    deskButtonPlunger,
+    deskButtonRestWorldPos,
+    deskButtonRestWorldQuat,
+    customPropMesh,
+    customPropRestWorldPos,
+    customPropRestWorldQuat,
+    interactableMeshesById,
     chairGroup,
     bedGroup,
     gizmoGroup,

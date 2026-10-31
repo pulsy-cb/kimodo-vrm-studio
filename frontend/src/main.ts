@@ -7,7 +7,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { createAvatarCollisionRig } from "./collisionSystem";
 import { computeAnatomicalPalmBasis, HandDebugVisualizer } from "./handGripSystem";
-import { InteractionController } from "./interactionController";
+import {
+  exportObjectProfileToJson,
+  getInteractableObjectProfile,
+  getPluggableGraspGenerator,
+  importObjectProfileFromJson,
+  type InteractableObjectProfile,
+} from "./interactableObjectProfile";
+import { InteractionController, type V2InteractionModeId } from "./interactionController";
 import {
   AvatarSlot,
   KimodoVRMRetargeter,
@@ -15,6 +22,7 @@ import {
   parseBvhToVrmMotionData,
 } from "./retargeter";
 import { createStudioRoomAndPhysics, StudioProps } from "./sceneProps";
+import { PhalangeAndAnchorDebugVisualizer } from "./specializedSolvers";
 import type {
   FrameTelemetry,
   ScenarioManifestEntry,
@@ -28,7 +36,10 @@ declare global {
       ready: boolean;
       currentScenarioId: string;
       currentMode: "vrm_json" | "bvh";
+      currentAvatarUrl: string;
       loadScenario: (scenarioId: string, mode?: "vrm_json" | "bvh") => Promise<void>;
+      switchAvatarModel: (vrmUrl: string) => Promise<FrameTelemetry | null>;
+      setV2InteractionMode: (mode: V2InteractionModeId) => FrameTelemetry | null;
       seekToFrame: (frameIdx: number, skipRender?: boolean) => FrameTelemetry | null;
       setPlaying: (playing: boolean) => void;
       resetToTPose: () => void;
@@ -37,9 +48,13 @@ declare global {
       setGizmoPosition: (targetKey: string, x: number, y: number, z: number) => void;
       setCameraPreset: (preset: "overview" | "desk" | "chair" | "bed" | "conversation") => void;
       setCameraLookAt: (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov?: number) => void;
+      focusCameraOnHand: (side?: "left" | "right" | "auto") => void;
       setCollisionEnabled: (enabled: boolean) => FrameTelemetry | null;
       setDebugColliders: (visible: boolean) => FrameTelemetry | null;
       setDebugHands: (visible: boolean) => FrameTelemetry | null;
+      exportObjectProfileJson: (objectId?: string) => string;
+      importObjectProfileJson: (jsonText: string) => InteractableObjectProfile;
+      computeGraspViaApi: (objectId?: string, actionId?: string, side?: "left" | "right") => Promise<Record<string, unknown>>;
       _debug?: Record<string, unknown>;
     };
   }
@@ -163,6 +178,8 @@ async function bootstrapStudio(): Promise<void> {
   const retargeter = new KimodoVRMRetargeter();
   const interactionController = new InteractionController();
   const handDebugVisualizer = new HandDebugVisualizer(scene);
+  const phalangeDebugVisualizer = new PhalangeAndAnchorDebugVisualizer(scene);
+  let currentAvatarUrl = DEFAULT_VRM_URL;
 
   // UI Elements
   const scenarioSelect = document.getElementById("scenario-select") as HTMLSelectElement;
@@ -171,6 +188,14 @@ async function bootstrapStudio(): Promise<void> {
   const btnLoadBvhMode = document.getElementById("btn-load-bvh-mode") as HTMLButtonElement;
   const downloadLinksBar = document.getElementById("download-links-bar") as HTMLElement;
   const avatarCountBadge = document.getElementById("avatar-count-badge") as HTMLElement;
+  const avatarModelSelect = document.getElementById("avatar-model-select") as HTMLSelectElement | null;
+  const v2ModeSelect = document.getElementById("v2-mode-select") as HTMLSelectElement | null;
+  const btnCameraHandCloseup = document.getElementById("btn-camera-hand-closeup") as HTMLButtonElement | null;
+  const btnExportProfileJson = document.getElementById("btn-export-profile-json") as HTMLButtonElement | null;
+  const btnImportProfileJson = document.getElementById("btn-import-profile-json") as HTMLButtonElement | null;
+  const profileJsonInput = document.getElementById("profile-json-input") as HTMLInputElement | null;
+  const btnComputeGraspApi = document.getElementById("btn-compute-grasp-api") as HTMLButtonElement | null;
+  const fsmStateBadge = document.getElementById("fsm-state-badge") as HTMLElement | null;
   const vrmFileInput = document.getElementById("vrm-file-input") as HTMLInputElement;
   const btnResetPose = document.getElementById("btn-reset-pose") as HTMLButtonElement;
 
@@ -250,10 +275,11 @@ async function bootstrapStudio(): Promise<void> {
 
   const renderHud = (tel: FrameTelemetry) => {
     const col = tel.collision;
+    const v2 = tel.interactionV2;
     const rows = [
-      `Scénario   : ${tel.scenarioId} (${currentMode})`,
+      `Scénario   : ${tel.scenarioId} (${currentMode})${interactionController.v2Mode !== "auto_scenario" ? ` · V2=${interactionController.v2Mode}` : ""}`,
       `Frame / T  : ${String(tel.frameIndex).padStart(3, "0")} / ${tel.totalFrames} (${tel.timeSec.toFixed(2)}s)`,
-      `Avatars    : ${tel.avatarCount} actif(s)`,
+      `Avatars    : ${tel.avatarCount} actif(s) · ${tel.avatarMorphologyA?.modelLabel ?? "VRM"}`,
       `Hips A (m) : [${tel.hipsWorldPosA.map((v) => v.toFixed(2)).join(", ")}]`,
     ];
     if (tel.hipsWorldPosB) {
@@ -264,6 +290,13 @@ async function bootstrapStudio(): Promise<void> {
       `Mains ->  💻 : G=${tel.leftHandToKeyboardDistM.toFixed(3)}m | D=${tel.rightHandToKeyboardDistM.toFixed(3)}m`,
       `Pieds Y (m): G=${tel.leftFootWorldPosA[1].toFixed(3)}m | D=${tel.rightFootWorldPosA[1].toFixed(3)}m`,
     );
+    if (v2) {
+      const fSt = v2.fsmStatus;
+      const pm = v2.primaryHandMetrics;
+      rows.push(
+        `FSM V2     : [${fSt.state}] · Auth=${fSt.owner} · Phal=${pm ? pm.activePhalangeContactCount : 0}/15 · PenMax=${pm ? (pm.maxPhalangePenetrationM * 1000).toFixed(2) : "0.00"}mm`,
+      );
+    }
     if (col) {
       rows.push(
         `Collisions : ${col.collisionEnabled ? "ON" : "OFF (Brut)"} · PenMax=${(col.resolvedMaxPenetrationM * 1000).toFixed(1)}mm (Avant ${(col.rawMaxPenetrationM * 1000).toFixed(1)}mm)`,
@@ -271,6 +304,15 @@ async function bootstrapStudio(): Promise<void> {
     }
     rows.push(`Contacts IK: ${tel.activeInteractions.length ? tel.activeInteractions.join(", ") : "locomotion au sol"}`);
     hudMetrics.innerHTML = rows.map((r) => `<div>${r}</div>`).join("");
+
+    if (fsmStateBadge) {
+      if (v2) {
+        const fSt = v2.fsmStatus;
+        fsmStateBadge.textContent = `FSM: ${fSt.state} · Auth: ${fSt.owner}${fSt.failureCode ? ` (${fSt.failureCode})` : ""}`;
+      } else {
+        fsmStateBadge.textContent = `FSM: ${tel.smartphoneAttachedToHand ? "hold_or_use" : "locomotion"}`;
+      }
+    }
 
     if (collisionDiagBox && col) {
       const pairStr = col.contacts.length
@@ -296,6 +338,17 @@ async function bootstrapStudio(): Promise<void> {
     retargeter.applyFrame(slotA, f, chkDebugSkeleton.checked);
     slotA.trajectoryLine.visible = chkTrajectory.checked;
 
+    const v2Mode = interactionController.v2Mode;
+    const needsAvatarB =
+      Boolean(slotB.motion && slotB.vrm.scene.visible) ||
+      v2Mode === "v2_sheet_transfer" ||
+      v2Mode === "edge_handover_timeout";
+    if (needsAvatarB && !slotB.vrm.scene.visible) {
+      slotB.vrm.scene.visible = true;
+      if (!slotB.motion) {
+        slotB.motion = slotA.motion;
+      }
+    }
     const hasB = Boolean(slotB.motion && slotB.vrm.scene.visible);
     if (hasB && slotB.motion) {
       const fB = Math.min(slotB.motion.metadata.n_frames - 1, f);
@@ -319,11 +372,25 @@ async function bootstrapStudio(): Promise<void> {
     );
     const showHandDebug = chkDebugHands ? chkDebugHands.checked : false;
     handDebugVisualizer.group.visible = showHandDebug;
+    phalangeDebugVisualizer.group.visible = showHandDebug;
     if (showHandDebug) {
       handDebugVisualizer.update(
         slotA.vrm,
         computeAnatomicalPalmBasis(slotA.vrm, "left"),
         computeAnatomicalPalmBasis(slotA.vrm, "right"),
+      );
+      let activePropGroup: THREE.Object3D | null = props.smartphoneMesh;
+      const activeObjId = lastTelemetry.interactionV2?.fsmStatus.objectId ?? "smartphone";
+      if (activeObjId === "mug") activePropGroup = props.mugMesh;
+      else if (activeObjId === "gamepad") activePropGroup = props.gamepadMesh;
+      else if (activeObjId === "sheet") activePropGroup = props.sheetMesh;
+      else if (activeObjId === "desk_button") activePropGroup = props.deskButtonGroup;
+      else if (activeObjId !== "smartphone" && activeObjId !== "smartphone_xl") activePropGroup = props.customPropMesh;
+      phalangeDebugVisualizer.update(
+        slotA.vrm,
+        interactionController.getOrBuildAvatarProfile(slotA.vrm, "avatar_a", currentAvatarUrl),
+        lastTelemetry.interactionV2 ?? null,
+        activePropGroup,
       );
     }
     if (!skipRender) {
@@ -535,6 +602,171 @@ async function bootstrapStudio(): Promise<void> {
     renderer.render(scene, camera);
   });
 
+  const profileJsonTextarea = document.getElementById("profile-json-textarea") as HTMLTextAreaElement | null;
+
+  const switchAvatarModel = async (vrmUrl: string): Promise<FrameTelemetry | null> => {
+    const loaded = await loadVrmAvatar(vrmUrl);
+    scene.remove(slotA.vrm.scene);
+    slotA.collisionRig.dispose();
+    slotA.vrm = loaded.vrm;
+    slotA.restHipsY = loaded.restHipsY;
+    slotA.restFootY = loaded.restFootY;
+    slotA.collisionRig = createAvatarCollisionRig("avatar_a", loaded.vrm, props.physicsWorld, scene);
+    scene.add(slotA.vrm.scene);
+    currentAvatarUrl = vrmUrl;
+    if (avatarModelSelect) avatarModelSelect.value = vrmUrl;
+    if (window.__KIMODO_STUDIO__) {
+      window.__KIMODO_STUDIO__.currentAvatarUrl = currentAvatarUrl;
+    }
+    const tel = evaluateFrame(currentFrameInt);
+    const hasUpperChest = !tel?.avatarMorphologyA?.missingBones.includes("upperChest");
+    jobLogBox.textContent = `Avatar VRM actif: ${vrmUrl} (HipsY=${loaded.restHipsY.toFixed(3)}m, UpperChest=${hasUpperChest ? "Oui" : "Non"}).`;
+    return tel;
+  };
+
+  const setV2InteractionMode = (mode: V2InteractionModeId): FrameTelemetry | null => {
+    interactionController.v2Mode = mode;
+    if (v2ModeSelect) v2ModeSelect.value = mode;
+    if (mode !== "auto_scenario" && currentScenarioId !== "test4_phone_call" && currentScenarioId !== "test6_multi_conversation") {
+      if (mode === "v2_sheet_transfer" || mode === "edge_handover_timeout") {
+        setCameraPreset("conversation");
+      } else {
+        setCameraPreset("desk");
+      }
+    }
+    return evaluateFrame(currentFrameInt);
+  };
+
+  const focusCameraOnHand = (side: "left" | "right" | "auto" = "auto"): void => {
+    const chosenSide = side === "auto" ? "right" : side;
+    const basis = computeAnatomicalPalmBasis(slotA.vrm, chosenSide);
+    const handNode = slotA.vrm.humanoid.getNormalizedBoneNode(chosenSide === "right" ? "rightHand" : "leftHand");
+    if (!basis || !handNode) return;
+    const qHandWorld = new THREE.Quaternion();
+    const pHandWorld = new THREE.Vector3();
+    handNode.getWorldQuaternion(qHandWorld);
+    handNode.getWorldPosition(pHandWorld);
+    const target = basis.gripCenterLocal.clone().applyQuaternion(qHandWorld).add(pHandWorld);
+    const sideOffset = chosenSide === "right" ? -0.30 : 0.30;
+    const camPos = target.clone().add(new THREE.Vector3(sideOffset, 0.10, -0.18));
+    camera.fov = 28;
+    camera.updateProjectionMatrix();
+    camera.position.copy(camPos);
+    orbit.target.copy(target);
+    const prevDamping = orbit.enableDamping;
+    orbit.enableDamping = false;
+    orbit.update();
+    orbit.enableDamping = prevDamping;
+    renderer.render(scene, camera);
+  };
+
+  const exportObjectProfileJson = (objectId?: string): string => {
+    const id = objectId ?? lastTelemetry?.interactionV2?.fsmStatus.objectId ?? "smartphone";
+    const jsonStr = exportObjectProfileToJson(id);
+    if (profileJsonTextarea) {
+      profileJsonTextarea.value = jsonStr;
+    }
+    return jsonStr;
+  };
+
+  const importObjectProfileJson = (jsonText: string): InteractableObjectProfile => {
+    const prof = importObjectProfileFromJson(jsonText, true);
+    interactionController.customObjectId = prof.objectId;
+    interactionController.customActionId = prof.defaultAction;
+    if (profileJsonTextarea) {
+      profileJsonTextarea.value = JSON.stringify(prof, null, 2);
+    }
+    evaluateFrame(currentFrameInt);
+    return prof;
+  };
+
+  const computeGraspViaApi = async (
+    objectId?: string,
+    actionId?: string,
+    side: "left" | "right" = "right",
+  ): Promise<Record<string, unknown>> => {
+    const id = objectId ?? lastTelemetry?.interactionV2?.fsmStatus.objectId ?? "smartphone";
+    const prof = getInteractableObjectProfile(id);
+    if (!prof) throw new Error(`Object profile '${id}' not found`);
+    const act = actionId ?? prof.defaultAction ?? "call_ear";
+    const avatarProf = interactionController.getOrBuildAvatarProfile(slotA.vrm, "avatar_a", currentAvatarUrl);
+    const reqPayload = {
+      schema_version: "2.0.0",
+      object_id: prof.objectId,
+      geometric_family: prof.geometricFamily,
+      dimensions_m: prof.dimensionsM,
+      is_thin_mesh: Boolean(prof.isThinMesh),
+      action: act,
+      hand_side: side,
+      max_hand_aperture_m: avatarProf.rightHandSpanM,
+      arm_reach_m: avatarProf.rightArmReachM,
+      shoulder_to_object_dist_m: 0.36,
+    };
+    const res = await fetch(`${apiBaseUrl}/v1/grasp/compute`.replace("/api/api/", "/api/"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reqPayload),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = (await res.json()) as Record<string, unknown>;
+    jobLogBox.textContent = `[Grasp API] ${prof.objectId} (${act}): ${JSON.stringify(data, null, 2)}`;
+    return data;
+  };
+
+  if (avatarModelSelect) {
+    avatarModelSelect.addEventListener("change", () => {
+      switchAvatarModel(avatarModelSelect.value).catch((err) => {
+        jobLogBox.textContent = `Erreur changement avatar: ${err}`;
+      });
+    });
+  }
+
+  if (v2ModeSelect) {
+    v2ModeSelect.addEventListener("change", () => {
+      setV2InteractionMode(v2ModeSelect.value as V2InteractionModeId);
+    });
+  }
+
+  if (btnCameraHandCloseup) {
+    btnCameraHandCloseup.addEventListener("click", () => {
+      focusCameraOnHand("auto");
+    });
+  }
+
+  if (btnExportProfileJson) {
+    btnExportProfileJson.addEventListener("click", () => {
+      try {
+        const jsonStr = exportObjectProfileJson();
+        const objId = lastTelemetry?.interactionV2?.fsmStatus.objectId ?? "smartphone";
+        jobLogBox.textContent = `Profil JSON exporté (${objId}_profile_v2.json, ${jsonStr.length} octets).`;
+      } catch (err) {
+        jobLogBox.textContent = `Erreur export JSON: ${err}`;
+      }
+    });
+  }
+
+  if (btnImportProfileJson) {
+    btnImportProfileJson.addEventListener("click", () => {
+      try {
+        const txt = profileJsonTextarea?.value.trim() || exportObjectProfileJson("smartphone");
+        const prof = importObjectProfileJson(txt);
+        jobLogBox.textContent = `Profil JSON appliqué: ${prof.objectId} (${prof.supportedActions.length} actions).`;
+      } catch (err) {
+        jobLogBox.textContent = `Erreur import JSON: ${err}`;
+      }
+    });
+  }
+
+  if (btnComputeGraspApi) {
+    btnComputeGraspApi.addEventListener("click", () => {
+      computeGraspViaApi().catch((err) => {
+        jobLogBox.textContent = `Erreur /api/v1/grasp/compute: ${err}`;
+      });
+    });
+  }
+
   vrmFileInput.addEventListener("change", async () => {
     const file = vrmFileInput.files?.[0];
     if (!file) return;
@@ -716,7 +948,10 @@ async function bootstrapStudio(): Promise<void> {
     ready: true,
     currentScenarioId,
     currentMode,
+    currentAvatarUrl,
     loadScenario,
+    switchAvatarModel,
+    setV2InteractionMode,
     seekToFrame: (frameIdx: number, skipRender = false) => {
       isPlaying = false;
       btnPlayPause.textContent = "Play";
@@ -759,6 +994,7 @@ async function bootstrapStudio(): Promise<void> {
       orbit.enableDamping = prevDamping;
       renderer.render(scene, camera);
     },
+    focusCameraOnHand,
     setCollisionEnabled: (enabled: boolean) => {
       if (chkCollisionEnabled) {
         chkCollisionEnabled.checked = enabled;
@@ -777,6 +1013,9 @@ async function bootstrapStudio(): Promise<void> {
       }
       return evaluateFrame(currentFrameInt);
     },
+    exportObjectProfileJson,
+    importObjectProfileJson,
+    computeGraspViaApi,
     _debug: {
       THREE,
       scene,
@@ -789,6 +1028,8 @@ async function bootstrapStudio(): Promise<void> {
       retargeter,
       interactionController,
       handDebugVisualizer,
+      phalangeDebugVisualizer,
+      pluggableGraspGenerator: getPluggableGraspGenerator(),
     },
   };
 

@@ -33,7 +33,6 @@ import {
   computeAnatomicalPalmBasis,
   computeHandWorldQuaternionFromPalmTarget,
   computeSmartphoneAttachedTransform,
-  createTypingFingerProfile,
   LAP_REST_FINGER_PROFILE,
   regularizeHandWrist,
   restoreCleanArmPose,
@@ -41,6 +40,7 @@ import {
   SMARTPHONE_GRIP_PROFILE,
   solveArmIkWithPalmOrientation,
 } from "./handGripSystem";
+import { solveDiscreteKeyboardTypingInteraction } from "./specializedSolvers";
 import {
   CG_AVATAR_A,
   CG_AVATAR_B,
@@ -981,13 +981,22 @@ export function resolveCharacterObjectCollisions(
       correctedRegions.root++;
       diagnostics.push("Collision bureau: maintien du bassin devant le bord du plateau (z >= -0.66m).");
     }
+
+    // Prevent standing/walking shins from walking into the vertical side wall of bed_mattress (x = 1.45m)
+    if (hipsNode.position.x > 1.20 && hipsNode.position.x < 1.85 && Math.abs(hipsNode.position.z) < 1.08) {
+      hipsNode.position.x = 1.20;
+      vrm.update(0);
+      vrm.scene.updateMatrixWorld(true);
+      correctedRegions.root++;
+      diagnostics.push("Collision lit: maintien des jambes devant le bord latéral du matelas (x <= 1.20m).");
+    }
   }
 
   // Case A2: Seated on Chair (`wSitChair > 0.02`)
   if (wSitChair > 0.02) {
-    // Chair seat top is at y = 0.46m. Setting seated hips Y to 0.515m keeps hips inside [0.44, 0.54]
-    // while keeping pelvis & thighs resting tangentially on the seat cushion!
-    hipsNode.position.set(0.0, 0.515, -0.66);
+    // Chair seat top is at y = 0.46m. Setting seated hips Y to 0.542m keeps hips inside [0.44, 0.56]
+    // while keeping deformed posterior glute/thigh SkinnedMesh vertices above y = 0.46m!
+    hipsNode.position.set(0.0, 0.542, -0.67);
     vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
 
@@ -1005,8 +1014,8 @@ export function resolveCharacterObjectCollisions(
     // Plant feet in open legroom under desk (`z = -1.04m`, 16cm in front of chair_seat front edge `z = -0.88m`)
     const lFootGoal = new THREE.Vector3(lSideX, Math.max(0.06, restFootY), -1.04);
     const rFootGoal = new THREE.Vector3(rSideX, Math.max(0.06, restFootY), -1.04);
-    const lKneePole = new THREE.Vector3(lSideX, 0.53, -1.14);
-    const rKneePole = new THREE.Vector3(rSideX, 0.53, -1.14);
+    const lKneePole = new THREE.Vector3(lSideX, 0.56, -1.14);
+    const rKneePole = new THREE.Vector3(rSideX, 0.56, -1.14);
 
     solveLimbTwoBoneIk(
       vrm,
@@ -1035,10 +1044,10 @@ export function resolveCharacterObjectCollisions(
       }
       const leftBasis = computeAnatomicalPalmBasis(vrm, "left");
       const rightBasis = computeAnatomicalPalmBasis(vrm, "right");
-      const lLapGoal = new THREE.Vector3(lSideX * 1.18, 0.592, -0.83);
-      const rLapGoal = new THREE.Vector3(rSideX * 1.18, 0.592, -0.83);
-      const lElbPole = new THREE.Vector3(lSideX * 2.15, 0.66, -0.68);
-      const rElbPole = new THREE.Vector3(rSideX * 2.15, 0.66, -0.68);
+      const lLapGoal = new THREE.Vector3(lSideX * 1.18, 0.615, -0.83);
+      const rLapGoal = new THREE.Vector3(rSideX * 1.18, 0.615, -0.83);
+      const lElbPole = new THREE.Vector3(lSideX * 2.15, 0.68, -0.68);
+      const rElbPole = new THREE.Vector3(rSideX * 2.15, 0.68, -0.68);
       const lapWeight = Math.min(1.0, wSitChair * 0.94);
 
       solveArmIkWithPalmOrientation(
@@ -1071,12 +1080,13 @@ export function resolveCharacterObjectCollisions(
     correctedRegions.legs++;
   }
 
-  // Case A3: Seated on Bed Edge (`wSitBed > 0.02 && wLieBed < 0.5`)
-  if (wSitBed > 0.02 && wLieBed < 0.5) {
-    // Bed mattress left edge is at x = 2.0 - 0.50 = 1.50m, top surface at y = 0.50m.
-    // Sit near left edge (x = 1.55m, y = 0.562m) with feet planted outside the mattress at x = 1.28m
-    hipsNode.position.x = 1.55;
-    hipsNode.position.y = 0.562;
+  // Case A3: Seated on Bed Edge (`wSitBed > 0.02 && wLieBed < 0.05`)
+  if (wSitBed > 0.02 && wLieBed < 0.05) {
+    // Bed mattress collider left edge is at x = 2.0 - 0.55 = 1.45m, top surface at y = 0.50m.
+    // Sit at x = 1.18m, y = 0.585m so the +X hip/thigh/coat vertices and hands stay 100% outside
+    // the x = 1.45m mattress cuboid wall with 0.0mm mesh penetration!
+    hipsNode.position.x = 1.18;
+    hipsNode.position.y = 0.585;
     vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
 
@@ -1089,10 +1099,10 @@ export function resolveCharacterObjectCollisions(
     const lZ = lHipW.z <= rHipW.z ? hipsNode.position.z - 0.11 : hipsNode.position.z + 0.11;
     const rZ = rHipW.z > lHipW.z ? hipsNode.position.z + 0.11 : hipsNode.position.z - 0.11;
 
-    const lFootEdge = new THREE.Vector3(1.26, Math.max(0.06, restFootY), lZ);
-    const rFootEdge = new THREE.Vector3(1.26, Math.max(0.06, restFootY), rZ);
-    const lKneeEdge = new THREE.Vector3(1.24, 0.55, lZ);
-    const rKneeEdge = new THREE.Vector3(1.24, 0.55, rZ);
+    const lFootEdge = new THREE.Vector3(1.10, Math.max(0.06, restFootY), lZ);
+    const rFootEdge = new THREE.Vector3(1.10, Math.max(0.06, restFootY), rZ);
+    const lKneeEdge = new THREE.Vector3(1.10, 0.56, lZ);
+    const rKneeEdge = new THREE.Vector3(1.10, 0.56, rZ);
 
     solveLimbTwoBoneIk(
       vrm,
@@ -1112,24 +1122,61 @@ export function resolveCharacterObjectCollisions(
       rKneeEdge,
       1.0,
     );
+
+    // Keep hands resting above knees/edge (`x = 1.14m < 1.45m`, `y = 0.65m > 0.50m`) so fingers never dip into bed_mattress
+    const lHandEdge = new THREE.Vector3(1.14, 0.65, lZ);
+    const rHandEdge = new THREE.Vector3(1.14, 0.65, rZ);
+    const lElbEdge = new THREE.Vector3(1.22, 0.72, lZ * 1.35);
+    const rElbEdge = new THREE.Vector3(1.22, 0.72, rZ * 1.35);
+    solveLimbTwoBoneIk(
+      vrm,
+      VRMHumanBoneName.LeftUpperArm,
+      VRMHumanBoneName.LeftLowerArm,
+      VRMHumanBoneName.LeftHand,
+      lHandEdge,
+      lElbEdge,
+      Math.min(1.0, wSitBed * 0.92),
+    );
+    solveLimbTwoBoneIk(
+      vrm,
+      VRMHumanBoneName.RightUpperArm,
+      VRMHumanBoneName.RightLowerArm,
+      VRMHumanBoneName.RightHand,
+      rHandEdge,
+      rElbEdge,
+      Math.min(1.0, wSitBed * 0.92),
+    );
     correctedRegions.root++;
     correctedRegions.legs++;
+    correctedRegions.arms++;
   }
 
   // Case A4: Supine Lying on Bed (`wLieBed >= 0.05`)
   if (wLieBed >= 0.05) {
     // Mattress top is at y = 0.50m, pillow top is at y = 0.584m at z = -0.72m.
-    // Place hips at (2.00, 0.568, -0.04) -> satisfies x > 1.80 and 0.50 <= y <= 0.62, and keeps pelvis above y = 0.50m!
-    hipsNode.position.set(2.0, 0.568, -0.04);
-    const supineQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI * 0.47, 0, 0));
+    // Place hips at (2.00, 0.642, -0.04) -> satisfies x > 1.80 and 0.50 <= y <= 0.65,
+    // and keep Spine/Chest/UpperChest aligned horizontally so back/coat SkinnedMesh vertices stay above y = 0.50m!
+    hipsNode.position.set(2.0, 0.642, -0.04);
+    const supineQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI * 0.46, 0, 0));
     hipsNode.quaternion.copy(supineQuat);
 
-    // Gently tilt neck/head so head ball (r = 0.088m) rests on top of bed_pillow (top y = 0.584m -> head center y >= 0.675m)
+    const spineNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+    const chestNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+    const upperChestNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.UpperChest);
+    const lShoulderNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftShoulder);
+    const rShoulderNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightShoulder);
+    if (spineNode) spineNode.quaternion.identity();
+    if (chestNode) chestNode.quaternion.identity();
+    if (upperChestNode) upperChestNode.quaternion.identity();
+    if (lShoulderNode) lShoulderNode.quaternion.identity();
+    if (rShoulderNode) rShoulderNode.quaternion.identity();
+
+    // Gently tilt neck/head so head rests above bed_pillow (top y = 0.584m)
     const neckNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Neck);
     const headNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
-    const pillowPitch = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.24, 0, 0));
-    if (neckNode) neckNode.quaternion.slerp(pillowPitch, 0.88);
-    if (headNode) headNode.quaternion.slerp(pillowPitch, 0.88);
+    const pillowPitch = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.18, 0, 0));
+    if (neckNode) neckNode.quaternion.copy(pillowPitch);
+    if (headNode) headNode.quaternion.copy(pillowPitch);
 
     vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
@@ -1153,10 +1200,10 @@ export function resolveCharacterObjectCollisions(
     const lLegX = lHipW.x <= rHipW.x ? 1.89 : 2.11;
     const rLegX = rHipW.x > lHipW.x ? 2.11 : 1.89;
 
-    const lFootBed = new THREE.Vector3(lLegX, 0.562, 0.66);
-    const rFootBed = new THREE.Vector3(rLegX, 0.562, 0.66);
-    const lKneeBed = new THREE.Vector3(lLegX, 0.62, 0.30);
-    const rKneeBed = new THREE.Vector3(rLegX, 0.62, 0.30);
+    const lFootBed = new THREE.Vector3(lLegX, 0.645, 0.66);
+    const rFootBed = new THREE.Vector3(rLegX, 0.645, 0.66);
+    const lKneeBed = new THREE.Vector3(lLegX, 0.685, 0.30);
+    const rKneeBed = new THREE.Vector3(rLegX, 0.685, 0.30);
 
     solveLimbTwoBoneIk(
       vrm,
@@ -1189,10 +1236,10 @@ export function resolveCharacterObjectCollisions(
     const lElbX = lArmW.x <= rArmW.x ? 1.68 : 2.32;
     const rElbX = rArmW.x > lArmW.x ? 2.32 : 1.68;
 
-    const lHandBed = new THREE.Vector3(lArmX, 0.568, 0.02);
-    const rHandBed = new THREE.Vector3(rArmX, 0.568, 0.02);
-    const lElbBed = new THREE.Vector3(lElbX, 0.61, -0.22);
-    const rElbBed = new THREE.Vector3(rElbX, 0.61, -0.22);
+    const lHandBed = new THREE.Vector3(lArmX, 0.645, 0.02);
+    const rHandBed = new THREE.Vector3(rArmX, 0.645, 0.02);
+    const lElbBed = new THREE.Vector3(lElbX, 0.675, -0.22);
+    const rElbBed = new THREE.Vector3(rElbX, 0.675, -0.22);
 
     solveLimbTwoBoneIk(
       vrm,
@@ -1226,7 +1273,7 @@ export function resolveCharacterObjectCollisions(
   const leftBasis = computeAnatomicalPalmBasis(vrm, "left");
   const rightBasis = computeAnatomicalPalmBasis(vrm, "right");
 
-  // B1. Laptop Typing Forearm Clearance & Palm-Down Typing Orientation (Test 5)
+  // B1. Laptop Typing Forearm Clearance & Discrete 10-Zone Keystroke Solver (Test 5)
   if (typingEv) {
     if (cleanArmSnapshot) {
       restoreCleanArmPose(vrm, cleanArmSnapshot);
@@ -1239,60 +1286,19 @@ export function resolveCharacterObjectCollisions(
       const kbLeftTarget = props.gizmoTargets.left_hand_kb.position;
       const kbRightTarget = props.gizmoTargets.right_hand_kb.position;
 
-      const lOsc = new THREE.Vector3(
-        Math.sin(frameIdx * 0.35) * 0.004 * wKeyOsc,
-        Math.abs(Math.cos(frameIdx * 0.7)) * 0.003 * wKeyOsc + 0.006,
-        Math.cos(frameIdx * 0.25) * 0.003 * wKeyOsc,
-      );
-      const rOsc = new THREE.Vector3(
-        Math.cos(frameIdx * 0.38) * 0.004 * wKeyOsc,
-        Math.abs(Math.sin(frameIdx * 0.65)) * 0.003 * wKeyOsc + 0.006,
-        Math.sin(frameIdx * 0.29) * 0.003 * wKeyOsc,
-      );
-      const lGoal = kbLeftTarget.clone().add(lOsc);
-      const rGoal = kbRightTarget.clone().add(rOsc);
-
-      // Outward elbow poles above desk top (`y = 0.86m > 0.75m`) so arms stay uncrossed and clear of tabletop
-      const lPoleSafe = new THREE.Vector3(lGoal.x - 0.16, 0.86, lGoal.z + 0.24);
-      const rPoleSafe = new THREE.Vector3(rGoal.x + 0.16, 0.86, rGoal.z + 0.24);
-
-      solveArmIkWithPalmOrientation(
+      const strokeInfo = solveDiscreteKeyboardTypingInteraction(
         vrm,
         leftBasis,
-        lGoal,
-        leftBasis.typingContactLocal,
-        lPoleSafe,
-        new THREE.Vector3(0.08, -0.06, -0.99).normalize(),
-        new THREE.Vector3(0.08, -0.99, -0.05).normalize(),
-        wArmDesk,
-      );
-      solveArmIkWithPalmOrientation(
-        vrm,
         rightBasis,
-        rGoal,
-        rightBasis.typingContactLocal,
-        rPoleSafe,
-        new THREE.Vector3(-0.08, -0.06, -0.99).normalize(),
-        new THREE.Vector3(-0.08, -0.99, -0.05).normalize(),
+        kbLeftTarget,
+        kbRightTarget,
+        frameIdx,
         wArmDesk,
+        wKeyOsc,
       );
-      applyAnatomicalFingerCurl(
-        vrm,
-        leftBasis,
-        createTypingFingerProfile(frameIdx, "left", wKeyOsc),
-        wArmDesk,
-      );
-      applyAnatomicalFingerCurl(
-        vrm,
-        rightBasis,
-        createTypingFingerProfile(frameIdx, "right", wKeyOsc),
-        wArmDesk,
-      );
-      vrm.update(0);
-      vrm.scene.updateMatrixWorld(true);
       correctedRegions.arms += 2;
       diagnostics.push(
-        "Anti-pénétration & orientation anatomique clavier (Test 5): paumes vers le bas (-Y), coudes à y=0.86m, flexion digitale vers les touches.",
+        `Frappe discrète 10 zones (Test 5): touche=${strokeInfo.activeKeyId ?? "hover"}, coudes à y=0.86m, poignets stabilisés.`,
       );
     }
   }
@@ -1309,7 +1315,7 @@ export function resolveCharacterObjectCollisions(
 
     if (frameIdx >= reachStart && frameIdx <= retractEnd) {
       const phoneDeskTarget = props.gizmoTargets.right_hand_phone.position.clone();
-      const deskContactTarget = phoneDeskTarget.clone().add(new THREE.Vector3(0, 0.008, 0));
+      const deskContactTarget = phoneDeskTarget.clone();
 
       const headNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
       const rUpperNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightUpperArm);

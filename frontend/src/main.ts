@@ -31,6 +31,7 @@ import {
   solveTwoHandGamepadInteraction,
 } from "./specializedSolvers";
 import { buildAvatarInteractionProfile } from "./avatarInteractionProfile";
+import * as interactionApi from "./interactionApi";
 import { BUILTIN_OBJECT_PROFILES } from "./interactableObjectProfile";
 import type {
   FrameTelemetry,
@@ -1060,6 +1061,7 @@ async function bootstrapStudio(): Promise<void> {
       handDebugVisualizer,
       phalangeDebugVisualizer,
       pluggableGraspGenerator: getPluggableGraspGenerator(),
+      interactionApi,
       v2Api: {
         solveSingleHandObjectInteraction,
         solveTwoHandGamepadInteraction,

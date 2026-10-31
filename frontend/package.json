@@ -7,7 +7,8 @@
     "dev": "vite --host 127.0.0.1 --port 5193",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 127.0.0.1 --port 5192"
+    "preview": "vite preview --host 127.0.0.1 --port 5192",
+    "build:lib": "vite build -c vite.lib.config.ts && tsc -p tsconfig.lib.json"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",

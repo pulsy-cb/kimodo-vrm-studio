@@ -109,3 +109,7 @@ cd frontend && npm run build && cd ..
 ```bash
 ./scripts/stop_public_tunnel.sh
 ```
+
+## Using the interaction solver from another studio
+
+See [docs/interaction-api.md](docs/interaction-api.md) (`InteractionSession`, `solveHandover`, library build `npm run build:lib`).

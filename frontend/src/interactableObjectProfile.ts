@@ -151,6 +151,7 @@ export interface GraspCandidateEvaluation {
     | "OBJECT_TOO_LARGE_FOR_HAND"
     | "INCOMPLETE_PROFILE"
     | "FORBIDDEN_CONTACT_ZONE"
+    | "HAND_SIDE_UNSUPPORTED"
     | null;
 }
 
@@ -1221,6 +1222,55 @@ const CUSTOM_OBJECT_PROFILES_STORAGE_KEY = "kimodo_custom_object_profiles_v2";
 const activeProfileRegistry: Record<string, InteractableObjectProfile> = structuredClone(
   BUILTIN_OBJECT_PROFILES,
 );
+
+const mirrorX = (v: [number, number, number]): [number, number, number] => [-v[0], v[1], v[2]];
+
+/** True when the grasp for `action` is a pure geometric mirror of the opposite hand's grasp (no handle/side-specific feature). */
+export function isActionMirrorable(profile: InteractableObjectProfile, action: InteractionActionId): boolean {
+  const anchors = profile.graspAnchors.filter((a) => a.action === action);
+  return anchors.length > 0 && anchors.every((a) => a.gripFamily !== "handle_hook");
+}
+
+/**
+ * Left/right hand support: returns a copy of `profile` whose grasp anchors, usage anchors and contact regions are
+ * reflected across the object's local x = 0 plane (and the avatar's sagittal plane for usage targets), so a
+ * grasp authored for the right hand becomes the exact mirror image for `targetSide`. Mirror-symmetric objects only
+ * (see `isActionMirrorable`); the caller must refuse handed grasps (e.g. a mug handle) instead.
+ */
+export function mirrorProfileForHand(profile: InteractableObjectProfile, targetSide: HandSide): InteractableObjectProfile {
+  const needsMirror = profile.graspAnchors.some((a) => a.handSide !== targetSide);
+  if (!needsMirror) return profile;
+  return {
+    ...profile,
+    graspAnchors: profile.graspAnchors.map((a) =>
+      a.handSide === targetSide
+        ? a
+        : {
+            ...a,
+            id: `${a.id}__mirror_${targetSide}`,
+            handSide: targetSide,
+            localPosition: mirrorX(a.localPosition),
+            localDistalAxis: mirrorX(a.localDistalAxis),
+            localPalmNormal: mirrorX(a.localPalmNormal),
+            approachDirectionLocal: mirrorX(a.approachDirectionLocal),
+            thumbTargetLocal: a.thumbTargetLocal ? mirrorX(a.thumbTargetLocal) : undefined,
+          },
+    ),
+    usageAnchors: profile.usageAnchors.map((u) => ({
+      ...u,
+      offsetM: mirrorX(u.offsetM),
+      objectFunctionalAxisLocal: mirrorX(u.objectFunctionalAxisLocal),
+      objectUpAxisLocal: mirrorX(u.objectUpAxisLocal),
+      targetFunctionalDirRef: mirrorX(u.targetFunctionalDirRef),
+      targetUpDirRef: mirrorX(u.targetUpDirRef),
+    })),
+    contactRegions: profile.contactRegions.map((r) => ({
+      ...r,
+      minLocal: [-r.maxLocal[0], r.minLocal[1], r.minLocal[2]],
+      maxLocal: [-r.minLocal[0], r.maxLocal[1], r.maxLocal[2]],
+    })),
+  };
+}
 
 export function getInteractableObjectProfile(objectId: string): InteractableObjectProfile | null {
   return activeProfileRegistry[objectId] ?? null;

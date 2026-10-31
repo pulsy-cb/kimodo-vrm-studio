@@ -52,6 +52,8 @@ import {
   GRIP_FAMILY_TEMPLATES,
   InteractableObjectProfile,
   InteractionActionId,
+  isActionMirrorable,
+  mirrorProfileForHand,
   queryObjectSurfacePoint,
 } from "./interactableObjectProfile";
 
@@ -526,11 +528,19 @@ export function solveSingleHandObjectInteraction(
   restWorldQuat: THREE.Quaternion,
   window: FsmTimingWindow,
   frameIdx: number,
+  preferredHand?: HandSide,
 ): InteractionSolverFrameResult {
   const t0 = performance.now();
 
-  const handSide: HandSide =
+  // Hand selection: explicit request, else the hand the profile was authored for. Grasps for the other hand are the
+  // exact mirror image (symmetric objects only); handed grasps (e.g. a mug handle) are refused, never faked.
+  const authoredSide: HandSide =
     objectProfile.graspAnchors.find((a) => a.action === action)?.handSide ?? "right";
+  const handSide: HandSide = preferredHand ?? authoredSide;
+  const handUnsupported = handSide !== authoredSide && !isActionMirrorable(objectProfile, action);
+  if (handSide !== authoredSide && !handUnsupported) {
+    objectProfile = mirrorProfileForHand(objectProfile, handSide);
+  }
   const activeBasis = handSide === "right" ? rightBasis : leftBasis;
   const handCalib = handSide === "right" ? avatarProfile.rightHand : avatarProfile.leftHand;
   const shoulderName =
@@ -551,7 +561,18 @@ export function solveSingleHandObjectInteraction(
     armReachM: handCalib.armReachM,
     shoulderToObjectDistanceM: shoulderToObjectDistM,
   });
-  const bestEval = evaluations[0];
+  const bestEval = handUnsupported
+    ? {
+        ...evaluations[0],
+        feasible: false,
+        score: 0.05,
+        failureCode: "HAND_SIDE_UNSUPPORTED" as const,
+        warnings: [
+          ...evaluations[0].warnings,
+          `HAND_SIDE_UNSUPPORTED: grasp '${action}' is handed (authored for the ${authoredSide} hand) and cannot be mirrored.`,
+        ],
+      }
+    : evaluations[0];
   const anchor = bestEval.candidate;
 
   // First pass FSM check for timing weights & feasibility

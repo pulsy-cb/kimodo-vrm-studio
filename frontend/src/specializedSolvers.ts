@@ -481,6 +481,28 @@ export function getAvatarFrameWorld(vrm: VRM): { right: THREE.Vector3; up: THREE
   return { right, up, forward };
 }
 
+/** Vector expressed in an avatar frame: `right * r + up * u + forward * f`. */
+export function inAvatarFrame(
+  frame: { right: THREE.Vector3; up: THREE.Vector3; forward: THREE.Vector3 },
+  r: number,
+  u: number,
+  f: number,
+): THREE.Vector3 {
+  return frame.right
+    .clone()
+    .multiplyScalar(r)
+    .addScaledVector(frame.up, u)
+    .addScaledVector(frame.forward, f);
+}
+
+/** Rotation about world Y that maps the authoring forward (-Z) onto the avatar's forward. */
+export function avatarYawQuaternion(frame: { forward: THREE.Vector3 }): THREE.Quaternion {
+  return new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(0, 1, 0),
+    Math.atan2(-frame.forward.x, -frame.forward.z),
+  );
+}
+
 /**
  * 1. SINGLE-HAND MULTI-ACTION OBJECT INTERACTION SOLVER
  * Supports `smartphone` (`call_ear`, `text_view`, `film_camera`), `smartphone_xl`, `mug` (`drink_handle`, `carry_body`),
@@ -880,10 +902,15 @@ export function solveTwoHandGamepadInteraction(
   if (chestRefNode) {
     chestRefNode.getWorldPosition(chestWorldPos);
   }
+  const padFrame = getAvatarFrameWorld(vrm);
   const usageTf = {
-    position: new THREE.Vector3(chestWorldPos.x, chestWorldPos.y - 0.10, chestWorldPos.z - 0.26),
-    quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.36, 0.0, 0.0)),
+    position: chestWorldPos.clone().add(inAvatarFrame(padFrame, 0, -0.10, 0.26)),
+    quaternion: avatarYawQuaternion(padFrame).multiply(
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.36, 0.0, 0.0)),
+    ),
   };
+  const padHipsNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const padHipsY = padHipsNode ? padHipsNode.getWorldPosition(new THREE.Vector3()).y : 0.84;
 
   // Subtle coordinated bimanual tilt during gameplay (`hold_or_use`)
   if (fsmStatus.surfaceToUsageBlend > 0.5) {
@@ -956,11 +983,8 @@ export function solveTwoHandGamepadInteraction(
       gamepadProfile,
       anchor,
     );
-    const poleWorld = new THREE.Vector3(
-      objPos.x + (isRight ? 0.24 : -0.24),
-      Math.max(0.86, objPos.y - 0.08),
-      objPos.z + 0.22,
-    );
+    const poleWorld = objPos.clone().add(inAvatarFrame(padFrame, isRight ? 0.24 : -0.24, 0, -0.22));
+    poleWorld.y = Math.max(padHipsY + 0.02, objPos.y - 0.08);
 
     let decomp = solveArmIkWithPalmOrientation(
       vrm,
@@ -1151,20 +1175,27 @@ export function solveInterAvatarSheetTransfer(
   if (hipsNodeA) hipsNodeA.getWorldPosition(posA);
   if (hipsNodeB) hipsNodeB.getWorldPosition(posB);
 
+  // Exchange axis A -> B (horizontal) and each avatar's own frame: no world-axis assumptions
+  const abDir = new THREE.Vector3(posB.x - posA.x, 0, posB.z - posA.z);
+  if (abDir.lengthSq() < 1e-6) abDir.set(0, 0, 1);
+  abDir.normalize();
+  const qAB = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(abDir.x, abDir.z));
+  const frameA = getAvatarFrameWorld(vrmA);
+  const frameB = getAvatarFrameWorld(vrmB);
   const midExchangePos = new THREE.Vector3(
     (posA.x + posB.x) * 0.5,
-    1.04,
+    (posA.y + posB.y) * 0.5 + 0.14,
     (posA.z + posB.z) * 0.5,
   );
-  const donorStartPos = new THREE.Vector3(posA.x - 0.14, 0.98, posA.z + 0.26);
-  const receiverHoldPos = new THREE.Vector3(posB.x + 0.10, 1.02, posB.z - 0.28);
+  const donorStartPos = posA.clone().add(inAvatarFrame(frameA, 0.14, 0.08, 0.26));
+  const receiverHoldPos = posB.clone().add(inAvatarFrame(frameB, 0.10, 0.12, 0.28));
 
   const recPre = window.handoverReceiverPreContactFrame ?? window.useStartFrame;
   const switchFrame = window.handoverAuthoritySwitchFrame ?? recPre + 25;
   const donorRel = window.handoverDonorReleaseFrame ?? switchFrame + 10;
 
   const sheetPos = new THREE.Vector3();
-  const sheetQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0.0, 0.0));
+  const sheetQuat = qAB.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0.0, 0.0)));
 
   if (fsmStatus.owner === "avatar_a") {
     const uExtend = smoothstep01(window.prepStartFrame, recPre, frameIdx);
@@ -1178,7 +1209,7 @@ export function solveInterAvatarSheetTransfer(
     // so the authority switch at `switchFrame` has `0.000mm / 0.00°` discontinuity! After `donorRel`, Avatar B brings it to `receiverHoldPos`.
     const uPull = frameIdx <= donorRel ? 0.0 : smoothstep01(donorRel, window.retractEndFrame, frameIdx);
     sheetPos.copy(midExchangePos).lerp(receiverHoldPos, uPull);
-    const qRec = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.0, 0.0));
+    const qRec = qAB.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.12, 0.0, 0.0)));
     slerpShortestArc(sheetQuat, qRec, uPull, sheetQuat);
   }
 
@@ -1202,14 +1233,14 @@ export function solveInterAvatarSheetTransfer(
     sheetProfile,
     donorAnchor,
   );
-  const donorPoleWorld = new THREE.Vector3(posA.x - 0.28, 0.88, posA.z + 0.10);
+  const donorPoleWorld = posA.clone().add(inAvatarFrame(frameA, 0.28, -0.02, 0.10));
 
   // When donor releases (`frameIdx >= donorRel`), retract donor hand back toward donor side
   const donorRetractAlpha =
     !forceHandoverTimeout && frameIdx >= donorRel
       ? smoothstep01(donorRel, window.releaseFrame, frameIdx)
       : 0.0;
-  const donorRetractPos = new THREE.Vector3(posA.x - 0.20, 0.88, posA.z + 0.18);
+  const donorRetractPos = posA.clone().add(inAvatarFrame(frameA, 0.20, -0.02, 0.18));
   const donorHandTargetWorld = donorAnchorWorld.clone().lerp(donorRetractPos, donorRetractAlpha);
 
   const decompA = solveArmIkWithPalmOrientation(
@@ -1245,7 +1276,7 @@ export function solveInterAvatarSheetTransfer(
     .clone()
     .addScaledVector(recApproachDirWorld, -receiverAnchor.preContactOffsetM);
   const recTargetWorld = forceHandoverTimeout
-    ? recPreContactWorld.clone().add(new THREE.Vector3(0, 0, 0.14)) // Keep receiver short of contact in timeout test
+    ? recPreContactWorld.clone().addScaledVector(abDir, 0.14) // Keep receiver short of contact in timeout test
     : recPreContactWorld.lerp(recAnchorWorld, recApproachBlend);
 
   const recDistalWorld = new THREE.Vector3(...receiverAnchor.localDistalAxis)
@@ -1260,7 +1291,7 @@ export function solveInterAvatarSheetTransfer(
     sheetProfile,
     receiverAnchor,
   );
-  const recPoleWorld = new THREE.Vector3(posB.x + 0.28, 0.88, posB.z - 0.10);
+  const recPoleWorld = posB.clone().add(inAvatarFrame(frameB, 0.28, -0.02, 0.10));
 
   const decompB = solveArmIkWithPalmOrientation(
     vrmB,
@@ -1406,9 +1437,10 @@ export function solveDeskButtonPressInteraction(
     buttonProfile,
     anchor,
   );
-  const poleWorld = new THREE.Vector3(restWorldPos.x - 0.22, 0.88, restWorldPos.z + 0.24);
-  const dWorld = new THREE.Vector3(0, -0.22, -0.975).normalize();
-  const nWorld = new THREE.Vector3(0.08, -0.99, -0.08).normalize();
+  const btnFrame = getAvatarFrameWorld(vrm);
+  const poleWorld = restWorldPos.clone().add(inAvatarFrame(btnFrame, -0.22, 0.12, -0.24));
+  const dWorld = inAvatarFrame(btnFrame, 0, -0.22, 0.975).normalize();
+  const nWorld = inAvatarFrame(btnFrame, 0.08, -0.99, 0.08).normalize();
 
   const decomp = solveArmIkWithPalmOrientation(
     vrm,
@@ -1498,24 +1530,26 @@ export function solveDiscreteKeyboardTypingInteraction(
   const activeZone = zones[seqIndex] ?? null;
 
   // Compute subtle hand translation toward the active key's spatial zone (bounded to <= 8mm)
+  // The typing deck faces the typist: its axes are the avatar's (deck +x = avatar right, deck +z = toward the avatar)
+  const kbFrame = getAvatarFrameWorld(vrm);
   const lShift = new THREE.Vector3(0, 0.008, 0);
   const rShift = new THREE.Vector3(0, 0.008, 0);
   if (activeZone && typingActiveWeight > 0.05) {
     if (activeZone.handSide === "left") {
-      lShift.x += (activeZone.localOffsetFromDeckCenter[0] + 0.075) * 0.25 * typingActiveWeight;
-      lShift.z += activeZone.localOffsetFromDeckCenter[2] * 0.28 * typingActiveWeight;
+      lShift.addScaledVector(kbFrame.right, (activeZone.localOffsetFromDeckCenter[0] + 0.075) * 0.25 * typingActiveWeight);
+      lShift.addScaledVector(kbFrame.forward, -activeZone.localOffsetFromDeckCenter[2] * 0.28 * typingActiveWeight);
       lShift.y -= strikePulse * activeZone.strokeDepthM;
     } else {
-      rShift.x += (activeZone.localOffsetFromDeckCenter[0] - 0.075) * 0.25 * typingActiveWeight;
-      rShift.z += activeZone.localOffsetFromDeckCenter[2] * 0.28 * typingActiveWeight;
+      rShift.addScaledVector(kbFrame.right, (activeZone.localOffsetFromDeckCenter[0] - 0.075) * 0.25 * typingActiveWeight);
+      rShift.addScaledVector(kbFrame.forward, -activeZone.localOffsetFromDeckCenter[2] * 0.28 * typingActiveWeight);
       rShift.y -= strikePulse * activeZone.strokeDepthM;
     }
   }
 
   const lGoal = kbLeftRestWorld.clone().add(lShift);
   const rGoal = kbRightRestWorld.clone().add(rShift);
-  const lPoleSafe = new THREE.Vector3(lGoal.x - 0.16, 0.86, lGoal.z + 0.24);
-  const rPoleSafe = new THREE.Vector3(rGoal.x + 0.16, 0.86, rGoal.z + 0.24);
+  const lPoleSafe = lGoal.clone().add(inAvatarFrame(kbFrame, -0.16, 0.08, -0.24));
+  const rPoleSafe = rGoal.clone().add(inAvatarFrame(kbFrame, 0.16, 0.08, -0.24));
 
   solveArmIkWithPalmOrientation(
     vrm,
@@ -1523,8 +1557,8 @@ export function solveDiscreteKeyboardTypingInteraction(
     lGoal,
     leftBasis.typingContactLocal,
     lPoleSafe,
-    new THREE.Vector3(0.08, -0.06, -0.99).normalize(),
-    new THREE.Vector3(0.08, -0.99, -0.05).normalize(),
+    inAvatarFrame(kbFrame, 0.08, -0.06, 0.99).normalize(),
+    inAvatarFrame(kbFrame, 0.08, -0.99, 0.05).normalize(),
     armDeskWeight,
   );
   solveArmIkWithPalmOrientation(
@@ -1533,8 +1567,8 @@ export function solveDiscreteKeyboardTypingInteraction(
     rGoal,
     rightBasis.typingContactLocal,
     rPoleSafe,
-    new THREE.Vector3(-0.08, -0.06, -0.99).normalize(),
-    new THREE.Vector3(-0.08, -0.99, -0.05).normalize(),
+    inAvatarFrame(kbFrame, -0.08, -0.06, 0.99).normalize(),
+    inAvatarFrame(kbFrame, -0.08, -0.99, 0.05).normalize(),
     armDeskWeight,
   );
 

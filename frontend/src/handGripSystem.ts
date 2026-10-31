@@ -561,7 +561,9 @@ export function solveArmIkWithPalmOrientation(
   // 6. Second-pass lever-arm compensation: because clamping wrist swing changes the direction of
   // `contactOffsetLocal`, re-compute `wristTargetWorld` using the clamped hand orientation `decomp.qHandWorldNew`
   // so that `pWrist + R(qHandClamped)*contactOffsetLocal` lands on `contactTargetWorld` to within ~1mm!
-  if (contactOffsetLocal.lengthSq() > 1e-6 && w > 0.2) {
+  // Iterate: clamping the wrist swing changes the lever arm, so a single refinement can leave
+  // 1-3 cm of residual error at far reaches; 4 passes converge it (fixed point, cheap 2-bone IK).
+  for (let refineIt = 0; refineIt < 4 && contactOffsetLocal.lengthSq() > 1e-6 && w > 0.2; refineIt++) {
     const exactWorldOffset = contactOffsetLocal.clone().applyQuaternion(decomp.qHandWorldNew);
     const refinedWristTarget = contactTargetWorld.clone().sub(exactWorldOffset);
     const pGoal2 = pEff.clone().lerp(refinedWristTarget, w);

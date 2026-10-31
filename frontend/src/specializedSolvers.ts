@@ -601,48 +601,88 @@ export function solveSingleHandObjectInteraction(
     anchor,
   );
 
-  // Assist torso lean slightly if target is near full arm reach (and feasible)
+  // Torso lean assist, closed loop. Initial lean from the geometric reach estimate, then increased
+  // (max ~29 deg total) only while the arm is fully extended AND the grip centre still misses its
+  // target: a far object is reached by leaning in, not by refusing the grasp or stretching the arm.
+  const sideSign = handSide === "right" ? 1 : -1;
+  const spineNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const chestNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+  const spineBaseQ = spineNode ? spineNode.quaternion.clone() : null;
+  const chestBaseQ = chestNode ? chestNode.quaternion.clone() : null;
+  const applyLean = (leanTotalRad: number): void => {
+    if (spineNode && spineBaseQ) spineNode.quaternion.copy(spineBaseQ);
+    if (chestNode && chestBaseQ) chestNode.quaternion.copy(chestBaseQ);
+    if (leanTotalRad > 1e-4) {
+      const qLean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), leanTotalRad * 0.5);
+      if (spineNode) spineNode.quaternion.multiply(qLean).normalize();
+      if (chestNode) chestNode.quaternion.multiply(qLean).normalize();
+    }
+    vrm.update(0);
+    vrm.scene.updateMatrixWorld(true);
+  };
+
+  let leanTotal = 0;
   if (!prelimFsm.isFailed && prelimFsm.armIkWeight > 0.05) {
-    const spineNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
-    const chestNode = vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
     if (shoulderNode) shoulderNode.getWorldPosition(shoulderWorld);
     const distToGoal = shoulderWorld.distanceTo(targetHandContactWorld);
     if (distToGoal > handCalib.armReachM * 0.88) {
-      const leanRad =
-        Math.min(0.32, (distToGoal - handCalib.armReachM * 0.85) * 1.25) *
+      leanTotal =
+        Math.min(0.42, (distToGoal - handCalib.armReachM * 0.85) * 2.2) *
         prelimFsm.armIkWeight *
         (1.0 - prelimFsm.surfaceToUsageBlend * 0.7);
-      const qLean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), leanRad * 0.5);
-      if (spineNode) spineNode.quaternion.multiply(qLean).normalize();
-      if (chestNode) chestNode.quaternion.multiply(qLean).normalize();
-      vrm.update(0);
-      vrm.scene.updateMatrixWorld(true);
     }
   }
 
-  const sideSign = handSide === "right" ? 1 : -1;
-  // Elbow pole hints in the avatar's own frame (outward = anatomical side, forward = facing direction)
-  const frame = getAvatarFrameWorld(vrm);
-  const atShoulder = (outward: number, upDelta: number, forward: number): THREE.Vector3 =>
-    shoulderWorld
-      .clone()
-      .addScaledVector(frame.right, sideSign * outward)
-      .addScaledVector(frame.up, upDelta)
-      .addScaledVector(frame.forward, forward);
-  const poleDesk = atShoulder(0.22, -0.24, 0.12);
-  const poleUse = atShoulder(0.26, -0.10, 0.06);
-  const elbowPoleWorld = poleDesk.lerp(poleUse, prelimFsm.surfaceToUsageBlend);
-
-  let wristDecomp = solveArmIkWithPalmOrientation(
-    vrm,
-    activeBasis,
-    targetHandContactWorld,
-    contactOffsetLocal,
-    elbowPoleWorld,
-    desiredDistalWorld,
-    desiredPalmNormalWorld,
-    prelimFsm.armIkWeight,
+  const lowerArmNodeForLean = vrm.humanoid.getNormalizedBoneNode(
+    handSide === "right" ? VRMHumanBoneName.RightLowerArm : VRMHumanBoneName.LeftLowerArm,
   );
+  const handNodeForLean = vrm.humanoid.getNormalizedBoneNode(
+    handSide === "right" ? VRMHumanBoneName.RightHand : VRMHumanBoneName.LeftHand,
+  );
+  const MAX_LEAN_RAD = 0.5;
+  let wristDecomp: ReturnType<typeof solveArmIkWithPalmOrientation> = null;
+  let frame = getAvatarFrameWorld(vrm);
+  for (let leanIt = 0; leanIt < 4; leanIt++) {
+    applyLean(leanTotal);
+    if (shoulderNode) shoulderNode.getWorldPosition(shoulderWorld);
+    // Elbow pole hints in the avatar's own frame (outward = anatomical side, forward = facing direction)
+    frame = getAvatarFrameWorld(vrm);
+    const atShoulder = (outward: number, upDelta: number, forward: number): THREE.Vector3 =>
+      shoulderWorld
+        .clone()
+        .addScaledVector(frame.right, sideSign * outward)
+        .addScaledVector(frame.up, upDelta)
+        .addScaledVector(frame.forward, forward);
+    const poleDesk = atShoulder(0.22, -0.24, 0.12);
+    const poleUse = atShoulder(0.26, -0.10, 0.06);
+    const elbowPoleWorld = poleDesk.lerp(poleUse, prelimFsm.surfaceToUsageBlend);
+
+    wristDecomp = solveArmIkWithPalmOrientation(
+      vrm,
+      activeBasis,
+      targetHandContactWorld,
+      contactOffsetLocal,
+      elbowPoleWorld,
+      desiredDistalWorld,
+      desiredPalmNormalWorld,
+      prelimFsm.armIkWeight,
+    );
+
+    if (prelimFsm.isFailed || prelimFsm.armIkWeight < 0.5 || !shoulderNode || !lowerArmNodeForLean || !handNodeForLean) break;
+    vrm.scene.updateMatrixWorld(true);
+    const pH = new THREE.Vector3();
+    const qH = new THREE.Quaternion();
+    const pL = new THREE.Vector3();
+    handNodeForLean.getWorldPosition(pH);
+    handNodeForLean.getWorldQuaternion(qH);
+    lowerArmNodeForLean.getWorldPosition(pL);
+    const gripNow = contactOffsetLocal.clone().applyQuaternion(qH).add(pH);
+    const missM = gripNow.distanceTo(targetHandContactWorld);
+    const armLenM = shoulderWorld.distanceTo(pL) + pL.distanceTo(pH);
+    const extended = shoulderWorld.distanceTo(pH) >= armLenM * 0.97;
+    if (missM < 0.004 || !extended || leanTotal >= MAX_LEAN_RAD) break;
+    leanTotal = Math.min(MAX_LEAN_RAD, leanTotal + Math.min(0.12, missM / 0.4));
+  }
 
   // Keep non-interacting hand in a clean uncrossed resting posture above the desk
   const otherBasis = handSide === "right" ? leftBasis : rightBasis;

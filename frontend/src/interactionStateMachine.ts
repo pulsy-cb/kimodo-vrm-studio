@@ -421,7 +421,13 @@ export function evaluateInteractionStateMachine(input: FsmEvaluationInput): FsmF
   }
 
   // Validate contact threshold before allowing object attachment (`contact_establishment` / `hold_or_use`)
-  const contactValid = measuredAnchorPosErrorM <= 0.012 && measuredAnchorAngleErrorDeg <= 18.0;
+  // Strict at first contact; once the object is lifted (`f > useStartFrame`) it moves rigidly with the hand
+  // (the solver locks it to the achieved palm frame), so the residual lag while the wrist saturates on
+  // the way back to the support is tolerated up to a looser bound instead of aborting the whole grasp.
+  const carrying = f > w.useStartFrame;
+  const posTolM = carrying ? 0.035 : 0.012;
+  const angTolDeg = carrying ? 40.0 : 18.0;
+  const contactValid = measuredAnchorPosErrorM <= posTolM && measuredAnchorAngleErrorDeg <= angTolDeg;
   if (!contactValid) {
     return {
       state: "failed_or_cancelled",

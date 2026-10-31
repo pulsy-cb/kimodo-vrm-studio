@@ -56,7 +56,7 @@ const res = await page.evaluate(()=>{
       report.invariance.push({action:a,yawDeg:+(yaw*180/Math.PI).toFixed(0),maxLocalDiffMm:+(maxDiff*1000).toFixed(1),worst,perMm:{wrist:+(per.wrist*1000).toFixed(0),elbow:+(per.elbow*1000).toFixed(0),leftHand:+(per.left*1000).toFixed(0)}});
     }
     // 2) random placements
-    for(let i=0;i<8;i++){
+    for(let i=0;i<20;i++){
       const loc={fwd:0.30+rnd()*0.22,right:-0.15+rnd()*0.4,dy:-0.14+rnd()*0.16,oyaw:(rnd()-0.5)*1.0};
       const o=run(a,loc,(rnd()-0.5)*6.28,{x:rnd()*2-1,z:rnd()*2-1},frames);
       const hold=o.filter(s=>s.state==="hold_or_use"||s.state==="contact_establishment");
@@ -76,6 +76,8 @@ const behindWrist=res.cases.filter(c=>c.maxBehindWristM>0.05).length;
 const fails={};for(const c of res.cases)for(const f of c.fails)fails[f]=(fails[f]||0)+1;
 console.log(`random placements: ${res.cases.length}, elbow behind body: ${behindElbow}, wrist behind body: ${behindWrist}, grasp failures:`,JSON.stringify(fails));
 await b.close();
+const anchorFails=fails.ANCHOR_ALIGNMENT_ERROR||0;
+assert.equal(anchorFails,0,`grasp refused for anchor misalignment in ${anchorFails} reachable placements`);
 assert.ok(maxInv<=2,`solver depends on world placement (${maxInv} mm)`);
 assert.equal(behindElbow,0,"elbow behind body in random placements");
 assert.equal(behindWrist,0,"wrist behind body in random placements");

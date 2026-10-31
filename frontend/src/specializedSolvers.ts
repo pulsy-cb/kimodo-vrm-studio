@@ -420,7 +420,9 @@ export function computeFunctionalUsageObjectTransformWorld(
 
   const avatarRightWorld = rShW.clone().sub(lShW).normalize();
   const avatarUpWorld = new THREE.Vector3(0, 1, 0);
-  const avatarForwardWorld = new THREE.Vector3().crossVectors(avatarRightWorld, avatarUpWorld).normalize();
+  // Anatomical forward = up × right (right-handed). The previous right × up pointed BEHIND the avatar,
+  // which flipped every `+z` (front) usage offset and put the right arm behind the body.
+  const avatarForwardWorld = new THREE.Vector3().crossVectors(avatarUpWorld, avatarRightWorld).normalize();
   const mAvatarBasisWorld = new THREE.Matrix4().makeBasis(
     avatarRightWorld.clone().negate(), // VRM +X is left, -X is right
     avatarUpWorld,

@@ -339,15 +339,18 @@ async function bootstrapStudio(): Promise<void> {
     slotA.trajectoryLine.visible = chkTrajectory.checked;
 
     const v2Mode = interactionController.v2Mode;
-    const needsAvatarB =
-      Boolean(slotB.motion && slotB.vrm.scene.visible) ||
-      v2Mode === "v2_sheet_transfer" ||
-      v2Mode === "edge_handover_timeout";
+    const isHandoverMode = v2Mode === "v2_sheet_transfer" || v2Mode === "edge_handover_timeout";
+    // Single-avatar V2 modes never show the background avatar of test 6; only the auto
+    // scenarios (own motion for B) and the A -> B handover modes display a second character.
+    const isSingleAvatarV2Mode = v2Mode !== "auto_scenario" && !isHandoverMode;
+    const needsAvatarB = isHandoverMode || (!isSingleAvatarV2Mode && Boolean(slotB.motion));
     if (needsAvatarB && !slotB.vrm.scene.visible) {
       slotB.vrm.scene.visible = true;
       if (!slotB.motion) {
         slotB.motion = slotA.motion;
       }
+    } else if (!needsAvatarB && slotB.vrm.scene.visible) {
+      slotB.vrm.scene.visible = false;
     }
     const hasB = Boolean(slotB.motion && slotB.vrm.scene.visible);
     if (hasB && slotB.motion) {
@@ -724,8 +727,26 @@ async function bootstrapStudio(): Promise<void> {
   }
 
   if (v2ModeSelect) {
-    v2ModeSelect.addEventListener("change", () => {
-      setV2InteractionMode(v2ModeSelect.value as V2InteractionModeId);
+    v2ModeSelect.addEventListener("change", async () => {
+      const mode = v2ModeSelect.value as V2InteractionModeId;
+      // Each V2 case is self-sufficient: load the scenario body motion it needs (no manual
+      // "open test 6 first" step). Desk cases -> test 4, A -> B handover -> test 6.
+      const isHandover = mode === "v2_sheet_transfer" || mode === "edge_handover_timeout";
+      const deskScenarios = ["test4_phone_call", "test5_laptop_typing", "test6_multi_conversation"];
+      let needed: string | null = null;
+      if (isHandover) {
+        if (currentScenarioId !== "test6_multi_conversation") needed = "test6_multi_conversation";
+      } else if (mode !== "auto_scenario" && !deskScenarios.includes(currentScenarioId)) {
+        needed = "test4_phone_call";
+      }
+      if (needed) {
+        try {
+          await loadScenario(needed, currentMode);
+        } catch (err) {
+          jobLogBox.textContent = `Erreur chargement scénario ${needed}: ${err}`;
+        }
+      }
+      setV2InteractionMode(mode);
     });
   }
 

@@ -160,3 +160,31 @@ La fonction `placeAndSolveOnStudioSurface(req)` ([`frontend/src/slopStudioAdapte
 | `bedside` (`bedside-table-740c6b`) | `Chambre et bureau de jeu` | `seated` | `slop_smartphone` (`call_ear`) | **`0.0 mm`** | **`0.0 mm`** |
 
 - Rendu visuel généré dans `.local/generalization/studio_surface_anchors_auto_place.png`.
+
+---
+
+## 7. Vérification complète du quartier `herytstory` (Projet 41 — `Herytstory · East Village Gardens`)
+
+Le test de bout en bout [`tests/test_herytstory_full_site.mjs`](../tests/test_herytstory_full_site.mjs) vérifie les **3 bâtiments visitables** du quartier `herytstory` à leurs coordonnées monde réelles de Manhattan (`X: [1289, 1501]`, `Z: [2623, 2767]`, `laneZ = 2686`, `FLOOR = 0.24 m`) sur **Polyfork** (`front-desk-clerk-99f0c2.glb`, `skate-shop-owner-137ca9.glb`, `teen-player-37865e.glb`) et **VRM** (`VRM1_Constraint_Twist_Sample.vrm`) :
+
+### Résultats sur les 11 surfaces de `herytstory-house-1`, `herytstory-house-2` et `shared-reception`
+
+| Bâtiment (`setId`) | Pièce | Meuble (`assetId`) | Type | Posture auto | Objet / Action | Erreur Polyfork | Erreur VRM | Pénétration VRM |
+|---|---|---|---|---|---|---|---|---|
+| `herytstory-house-1` (`[1305, 2669]`) | `Séjour ouvert et cuisine intégrée` | `coffee-table-acc698` | `coffee_table` | `seated` | `tv_remote` (`point_remote`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-1` | `Séjour ouvert et cuisine intégrée` | `kitchen-island-47f4c8` | `counter` | `standing` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-1` | `Suite aux boiseries claires` | `bedside-table-740c6b` | `bedside` | `seated` | `slop_smartphone` (`call_ear`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-1` | `Bureau vitré` | `office-desk-021eb3` + chaise | `desk` | `seated` | `book` (`read_held`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-2` (`[1327, 2669]`) | `Salon contemporain` | `low-media-unit-645e61` | `media_unit` | `seated` | `tv_remote` (`point_remote`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-2` | `Cuisine avec îlot` | `dining-table-7af83a` + chaise | `dining_table` | `seated` | `water_bottle` (`drink_vessel`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `herytstory-house-2` | `Suite et dressing` | `bedside-table-740c6b` | `bedside` | `seated` | `slop_smartphone` (`call_ear`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `shared-reception` (`[1474, 2720]`, `rot = π`) | `Café` | `servery-counter-3afbb9` | `counter` | `standing` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `shared-reception` | `Café` | `folding-dining-table-7b68ce` + chaise | `dining_table` | `seated` | `water_bottle` (`drink_vessel`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `shared-reception` | `Réception` | `reception-desk-3d6913` (`topY = 1.05 m`) | `counter` | `standing` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+| `shared-reception` | `Réception` | `sideboard-dd343b` (`rot = -π/2`) | `counter` | `standing` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
+
+### Interactions multi-personnages et navigation vérifiées dans `herytstory`
+- **Échange d'objet à 2 personnages (`solveHandover`, `sheet`) au comptoir d'accueil de `shared-reception` (`[1468, 0.24, 2716]`)** : transfert d'autorité unique `avatar_a -> avatar_b` à la frame `96` avec `0.5 mm` d'erreur côté donneur et `0.7 mm` côté receveur.
+- **Emma en tailleur (`solveCase32EmmaGamingFrame`) aux coordonnées monde réelles de `herytstory-house-1` (`[1301.75, 0.24, 2666.25]`)** : `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`.
+- **Ancres de navigation rue/trottoir (`navigationAnchors`)** : relient `herytstory-house-1` (côté Sud) et `shared-reception` (côté Nord, tourné de `180°`) aux trottoirs et à la chaussée privée `laneZ = 2686`.
+- Rendu visuel généré dans `.local/generalization/herytstory_site_verification.png`.

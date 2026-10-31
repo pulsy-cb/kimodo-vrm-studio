@@ -26,6 +26,7 @@ import {
   BUILTIN_OBJECT_PROFILES,
   getInteractableObjectProfile,
   GRIP_FAMILY_TEMPLATES,
+  importObjectProfileFromJson,
   type InteractableObjectProfile,
   type InteractionActionId,
   upsertInteractableObjectProfile,
@@ -254,6 +255,98 @@ upsertInteractableObjectProfile(SLOP_CONTROLLER_PROFILE, false);
 upsertInteractableObjectProfile(SLOP_KEYBOARD_PROFILE, false);
 upsertInteractableObjectProfile(SLOP_MOUSE_PROFILE, false);
 
+// Pre-register the 3 everyday studio object profiles (`water_bottle`, `book`, `tv_remote`) with Level-2 synthesized anchors
+importObjectProfileFromJson(
+  JSON.stringify({
+    schemaVersion: "2.0.0",
+    objectId: "water_bottle",
+    label: "Bouteille d'eau (Ø66×220 mm)",
+    geometricFamily: "cylinder_mug",
+    dimensionsM: [0.066, 0.22, 0.066],
+    massKg: 0.55,
+    isThinMesh: false,
+    defaultRestWorldPos: [0.2, 0.78, -0.9],
+    defaultRestWorldEulerRad: [0, 0, 0],
+    supportedActions: ["drink_vessel", "carry_body"],
+    defaultAction: "drink_vessel",
+    graspAnchors: [],
+    usageAnchors: [
+      {
+        action: "drink_vessel",
+        label: "Boire à la bouteille",
+        referenceFrame: "head",
+        offsetM: [-0.02, -0.08, 0.15],
+        objectFunctionalAxisLocal: [0, 1, 0],
+        targetFunctionalDirRef: [0, 0.6, -0.8],
+        objectUpAxisLocal: [0, 0, 1],
+        targetUpDirRef: [0, 0.8, 0.6],
+      },
+    ],
+    contactRegions: [],
+  }),
+  false,
+);
+importObjectProfileFromJson(
+  JSON.stringify({
+    schemaVersion: "2.0.0",
+    objectId: "book",
+    label: "Livre (150×25×210 mm)",
+    geometricFamily: "box_slab",
+    dimensionsM: [0.15, 0.025, 0.21],
+    massKg: 0.45,
+    isThinMesh: false,
+    defaultRestWorldPos: [0.2, 0.78, -0.9],
+    defaultRestWorldEulerRad: [0, 0, 0],
+    supportedActions: ["read_held"],
+    defaultAction: "read_held",
+    graspAnchors: [],
+    usageAnchors: [
+      {
+        action: "read_held",
+        label: "Lire un livre tenu devant le buste",
+        referenceFrame: "chest",
+        offsetM: [0.0, 0.06, 0.32],
+        objectFunctionalAxisLocal: [0, 1, 0],
+        targetFunctionalDirRef: [0, 0.55, -0.83],
+        objectUpAxisLocal: [0, 0, -1],
+        targetUpDirRef: [0, 0.83, 0.55],
+      },
+    ],
+    contactRegions: [],
+  }),
+  false,
+);
+importObjectProfileFromJson(
+  JSON.stringify({
+    schemaVersion: "2.0.0",
+    objectId: "tv_remote",
+    label: "Télécommande (45×20×170 mm)",
+    geometricFamily: "box_slab",
+    dimensionsM: [0.045, 0.02, 0.17],
+    massKg: 0.1,
+    isThinMesh: false,
+    defaultRestWorldPos: [0.2, 0.78, -0.9],
+    defaultRestWorldEulerRad: [0, 0, 0],
+    supportedActions: ["point_remote"],
+    defaultAction: "point_remote",
+    graspAnchors: [],
+    usageAnchors: [
+      {
+        action: "point_remote",
+        label: "Viser avec la télécommande",
+        referenceFrame: "chest",
+        offsetM: [-0.05, 0.1, 0.34],
+        objectFunctionalAxisLocal: [0, 0, -1],
+        targetFunctionalDirRef: [0, 0.1, 1],
+        objectUpAxisLocal: [0, 1, 0],
+        targetUpDirRef: [0, 1, 0],
+      },
+    ],
+    contactRegions: [],
+  }),
+  false,
+);
+
 function addBoxMesh(
   parent: THREE.Object3D,
   size: [number, number, number],
@@ -479,12 +572,12 @@ export function applyStudioPosture(
       const footTarget = rootWorldPos
         .clone()
         .addScaledVector(frame.right, sign * 0.15)
-        .addScaledVector(frame.forward, 0.40);
+        .addScaledVector(frame.forward, 0.33);
       footTarget.y = soleY;
       const kneePole = rootWorldPos
         .clone()
         .addScaledVector(frame.right, sign * 0.16)
-        .addScaledVector(frame.forward, 0.55);
+        .addScaledVector(frame.forward, 0.46);
       kneePole.y = seatY + 0.12;
       solveTwoBoneNormalizedLeg(session, side, footTarget, kneePole, frame.forward);
     }
@@ -527,6 +620,48 @@ export function applyStudioPosture(
     head.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...options.headEulerRad)));
   }
 
+  // Relax any horizontal T-pose arms (`curUpperDir.y > -0.60`) to a natural idle side posture
+  // so non-active arms never stick out horizontally during single-hand or handover interactions!
+  session.host.scene.updateMatrixWorld(true);
+  for (const [pfx, sign] of [
+    ["left", -1],
+    ["right", 1],
+  ] as const) {
+    const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+    const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+    const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+    if (!uArm || !lArm || !hand) continue;
+    const pSh = uArm.getWorldPosition(new THREE.Vector3());
+    const pEl = lArm.getWorldPosition(new THREE.Vector3());
+    const curUpperDir = pEl.clone().sub(pSh).normalize();
+    if (curUpperDir.y > -0.60) {
+      const desUpperDir = frame.right
+        .clone()
+        .multiplyScalar(sign * 0.22)
+        .addScaledVector(frame.up, -0.96)
+        .addScaledVector(frame.forward, 0.08)
+        .normalize();
+      const qUWorld = uArm.getWorldQuaternion(new THREE.Quaternion());
+      const qUNew = new THREE.Quaternion().setFromUnitVectors(curUpperDir, desUpperDir).multiply(qUWorld).normalize();
+      worldToLocalQuaternion(uArm, qUNew, uArm.quaternion);
+      uArm.updateMatrixWorld(true);
+
+      const pElNow = lArm.getWorldPosition(new THREE.Vector3());
+      const pWrNow = hand.getWorldPosition(new THREE.Vector3());
+      const curLowerDir = pWrNow.clone().sub(pElNow).normalize();
+      const desLowerDir = frame.right
+        .clone()
+        .multiplyScalar(sign * 0.10)
+        .addScaledVector(frame.up, -0.88)
+        .addScaledVector(frame.forward, 0.44)
+        .normalize();
+      const qLWorld = lArm.getWorldQuaternion(new THREE.Quaternion());
+      const qLNew = new THREE.Quaternion().setFromUnitVectors(curLowerDir, desLowerDir).multiply(qLWorld).normalize();
+      worldToLocalQuaternion(lArm, qLNew, lArm.quaternion);
+      lArm.updateMatrixWorld(true);
+    }
+  }
+
   session.host.update(0);
 }
 
@@ -541,16 +676,17 @@ export const STUDIO_SURFACE_ASSETS: Record<
   "office-desk-021eb3": { kind: "desk", standOffsetZ: 0.68 },
   "teacher-s-desk-381eeb": { kind: "desk", standOffsetZ: 0.68 },
   "pupil-table-1eebd1": { kind: "desk", standOffsetZ: 0.58 },
-  "reception-desk-3d6913": { kind: "desk", standOffsetZ: 0.72 },
-  "coffee-table-acc698": { kind: "coffee_table", standOffsetZ: 0.74 },
+  "reception-desk-3d6913": { kind: "counter", standOffsetZ: 0.62 },
+  "coffee-table-acc698": { kind: "coffee_table", standOffsetZ: 0.66 },
   "dining-table-7af83a": { kind: "dining_table", standOffsetZ: 0.68 },
   "folding-dining-table-7b68ce": { kind: "dining_table", standOffsetZ: 0.68 },
+  "picnic-table-4ee33a": { kind: "dining_table", standOffsetZ: 0.68 },
   "bedside-table-740c6b": { kind: "bedside", standOffsetZ: 0.52 },
-  "kitchen-island-47f4c8": { kind: "counter", standOffsetZ: 0.64 },
-  "base-cabinet-run-71d050": { kind: "counter", standOffsetZ: 0.62 },
-  "servery-counter-3afbb9": { kind: "counter", standOffsetZ: 0.68 },
-  "low-media-unit-645e61": { kind: "media_unit", standOffsetZ: 0.56 },
-  "sideboard-dd343b": { kind: "counter", standOffsetZ: 0.58 },
+  "kitchen-island-47f4c8": { kind: "counter", standOffsetZ: 0.58 },
+  "base-cabinet-run-71d050": { kind: "counter", standOffsetZ: 0.58 },
+  "servery-counter-3afbb9": { kind: "counter", standOffsetZ: 0.58 },
+  "low-media-unit-645e61": { kind: "media_unit", standOffsetZ: 0.68 },
+  "sideboard-dd343b": { kind: "counter", standOffsetZ: 0.56 },
 };
 
 export interface StudioSurfaceAnchor {
@@ -736,30 +872,42 @@ export function placeAndSolveOnStudioSurface(req: PlaceAndSolveOnSurfaceRequest)
   const surf = req.surfaceAnchor;
   const surfPos = new THREE.Vector3(...surf.surfacePosition);
 
-  // Check if there is a `sit` chair anchor in front of this surface
-  const nearbySeat = (req.postureAnchors ?? []).find((a) => {
-    if (a.action !== "sit") return false;
-    const dx = a.position[0] - surfPos.x;
-    const dz = a.position[2] - surfPos.z;
-    return Math.hypot(dx, dz) <= 1.15;
-  });
+  const groundY = surf.actorPosition[1];
+  const surfaceHeightAboveFloor = surfPos.y - groundY;
+
+  // Check if there is a `sit` chair anchor in front of this surface (for standard-height desks/tables <= 0.85m)
+  const nearbySeat =
+    surfaceHeightAboveFloor <= 0.85
+      ? (req.postureAnchors ?? []).find((a) => {
+          if (a.action !== "sit") return false;
+          const dx = a.position[0] - surfPos.x;
+          const dz = a.position[2] - surfPos.z;
+          return Math.hypot(dx, dz) <= 1.18;
+        })
+      : undefined;
 
   const actorPos = new THREE.Vector3(...surf.actorPosition);
   let actorHeading = surf.actorHeading;
   let posture: StudioPostureKind = "standing";
-  let seatSurfaceY = actorPos.y + 0.46;
+  let seatSurfaceY = groundY + 0.46;
 
   if (req.autoPosture !== false) {
     if (nearbySeat) {
-      actorPos.set(nearbySeat.position[0], surf.actorPosition[1], nearbySeat.position[2]);
+      // Pull pushed-back chairs (`0.85..1.10m` in rest dressing) up to working/dining distance (`0.60m` from table center)
+      const seatOffset = new THREE.Vector3(nearbySeat.position[0] - surfPos.x, 0, nearbySeat.position[2] - surfPos.z);
+      const seatDist = seatOffset.length();
+      if (seatDist > 0.60) {
+        seatOffset.multiplyScalar(0.60 / seatDist);
+      }
+      actorPos.set(surfPos.x + seatOffset.x, groundY, surfPos.z + seatOffset.z);
       // Face from the seat toward the surface center
       actorHeading = Math.atan2(surfPos.x - actorPos.x, surfPos.z - actorPos.z);
       posture = "seated";
       seatSurfaceY = nearbySeat.position[1];
-    } else if (surf.kind === "coffee_table" || surf.kind === "media_unit" || surfPos.y - actorPos.y < 0.62) {
+    } else if (surf.kind === "coffee_table" || surf.kind === "media_unit" || surfaceHeightAboveFloor < 0.62) {
       // Low coffee tables (~0.42m above floor) are naturally reached while seated!
       posture = "seated";
-      seatSurfaceY = actorPos.y + 0.44;
+      seatSurfaceY = groundY + 0.44;
     }
   }
 

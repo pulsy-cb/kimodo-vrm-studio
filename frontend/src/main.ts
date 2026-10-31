@@ -32,6 +32,8 @@ import {
 } from "./specializedSolvers";
 import { buildAvatarInteractionProfile } from "./avatarInteractionProfile";
 import * as interactionApi from "./interactionApi";
+import * as rigAdapter from "./rigAdapter";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BUILTIN_OBJECT_PROFILES } from "./interactableObjectProfile";
 import type {
   FrameTelemetry,
@@ -1062,6 +1064,8 @@ async function bootstrapStudio(): Promise<void> {
       phalangeDebugVisualizer,
       pluggableGraspGenerator: getPluggableGraspGenerator(),
       interactionApi,
+      rigAdapter,
+      GLTFLoader,
       v2Api: {
         solveSingleHandObjectInteraction,
         solveTwoHandGamepadInteraction,

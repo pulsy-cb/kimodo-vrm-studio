@@ -286,6 +286,10 @@ function applyTypingFingerAnimation(vrm: VRM, frameIdx: number, strength: number
 
 export type V2InteractionModeId =
   | "auto_scenario"
+  | "studio_case32_scene1_sarah"
+  | "studio_case32_scene2_leo"
+  | "studio_case32_scene3_emma"
+  | "studio_herytstory_surfaces"
   | "v2_phone_call_ear"
   | "v2_phone_text_view"
   | "v2_phone_film_camera"

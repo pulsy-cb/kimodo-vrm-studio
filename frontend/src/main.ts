@@ -33,6 +33,7 @@ import {
 import { buildAvatarInteractionProfile } from "./avatarInteractionProfile";
 import * as interactionApi from "./interactionApi";
 import * as rigAdapter from "./rigAdapter";
+import { isStudioShowcaseMode, StudioLiveShowcaseController } from "./studioLiveShowcase";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BUILTIN_OBJECT_PROFILES } from "./interactableObjectProfile";
 import type {
@@ -191,6 +192,7 @@ async function bootstrapStudio(): Promise<void> {
   const interactionController = new InteractionController();
   const handDebugVisualizer = new HandDebugVisualizer(scene);
   const phalangeDebugVisualizer = new PhalangeAndAnchorDebugVisualizer(scene);
+  let studioShowcase: StudioLiveShowcaseController | null = null;
   let currentAvatarUrl = DEFAULT_VRM_URL;
 
   // UI Elements
@@ -347,10 +349,45 @@ async function bootstrapStudio(): Promise<void> {
     const sec = (f / (slotA.motion.metadata.fps || 30)).toFixed(2);
     frameReadout.textContent = `Frame ${String(f).padStart(3, "0")} / ${maxF} · ${sec}s`;
 
+    const v2Mode = interactionController.v2Mode;
+    if (isStudioShowcaseMode(v2Mode)) {
+      if (!studioShowcase) {
+        studioShowcase = new StudioLiveShowcaseController(scene, () => {
+          evaluateFrame(currentFrameInt);
+        });
+      }
+      props.deskGroup.visible = false;
+      props.laptopGroup.visible = false;
+      props.chairGroup.visible = false;
+      props.bedGroup.visible = false;
+      props.smartphoneMesh.visible = false;
+      props.mugMesh.visible = false;
+      props.gamepadMesh.visible = false;
+      props.sheetMesh.visible = false;
+      props.deskButtonGroup.visible = false;
+      props.customPropMesh.visible = false;
+      slotB.vrm.scene.visible = false;
+      slotB.debugSkeletonGroup.visible = false;
+      slotB.trajectoryLine.visible = false;
+      slotA.trajectoryLine.visible = false;
+      lastTelemetry = studioShowcase.evaluateShowcaseFrame(v2Mode, slotA.vrm, f, maxF);
+      if (!skipRender) {
+        renderHud(lastTelemetry);
+        renderer.render(scene, camera);
+      }
+      return lastTelemetry;
+    } else if (studioShowcase && studioShowcase.group.visible) {
+      studioShowcase.hideAll();
+      props.deskGroup.visible = true;
+      props.laptopGroup.visible = true;
+      props.chairGroup.visible = true;
+      props.bedGroup.visible = true;
+      slotA.vrm.scene.position.set(0, 0, 0);
+      slotA.vrm.scene.rotation.set(0, 0, 0);
+    }
+
     retargeter.applyFrame(slotA, f, chkDebugSkeleton.checked);
     slotA.trajectoryLine.visible = chkTrajectory.checked;
-
-    const v2Mode = interactionController.v2Mode;
     const isHandoverMode = v2Mode === "v2_sheet_transfer" || v2Mode === "edge_handover_timeout";
     // Single-avatar V2 modes never show the background avatar of test 6; only the auto
     // scenarios (own motion for B) and the A -> B handover modes display a second character.
@@ -642,7 +679,28 @@ async function bootstrapStudio(): Promise<void> {
   const setV2InteractionMode = (mode: V2InteractionModeId): FrameTelemetry | null => {
     interactionController.v2Mode = mode;
     if (v2ModeSelect) v2ModeSelect.value = mode;
-    if (mode !== "auto_scenario" && currentScenarioId !== "test4_phone_call" && currentScenarioId !== "test6_multi_conversation") {
+    if (isStudioShowcaseMode(mode)) {
+      camera.fov = 38;
+      camera.updateProjectionMatrix();
+      if (mode === "studio_case32_scene3_emma") {
+        camera.position.set(0.0, 1.05, 2.05);
+        orbit.target.set(0.0, 0.55, 0.0);
+      } else if (mode === "studio_case32_scene2_leo") {
+        camera.position.set(0.0, 1.38, -2.05);
+        orbit.target.set(0.0, 0.88, -0.20);
+      } else if (mode === "studio_herytstory_surfaces") {
+        camera.position.set(0.0, 1.48, -2.15);
+        orbit.target.set(0.0, 0.85, 0.05);
+      } else {
+        camera.position.set(0.0, 1.42, -2.05);
+        orbit.target.set(0.0, 1.15, 0.0);
+      }
+      orbit.update();
+    } else if (
+      mode !== "auto_scenario" &&
+      currentScenarioId !== "test4_phone_call" &&
+      currentScenarioId !== "test6_multi_conversation"
+    ) {
       if (mode === "v2_sheet_transfer" || mode === "edge_handover_timeout") {
         setCameraPreset("conversation");
       } else {
@@ -748,7 +806,7 @@ async function bootstrapStudio(): Promise<void> {
       let needed: string | null = null;
       if (isHandover) {
         if (currentScenarioId !== "test6_multi_conversation") needed = "test6_multi_conversation";
-      } else if (mode !== "auto_scenario" && !deskScenarios.includes(currentScenarioId)) {
+      } else if (mode !== "auto_scenario" && !isStudioShowcaseMode(mode) && !deskScenarios.includes(currentScenarioId)) {
         needed = "test4_phone_call";
       }
       if (needed) {

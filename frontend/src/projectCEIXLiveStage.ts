@@ -559,17 +559,12 @@ export class ProjectCEIXLiveStage {
     this.isLoading = true;
 
     const loader = new GLTFLoader();
-    const loadPoly = async (url: string, tintHex: number): Promise<LoadedCastActor> => {
+    const loadPoly = async (url: string, scale = 1): Promise<LoadedCastActor> => {
       const gltf = await loader.loadAsync(url);
       gltf.scene.traverse((o) => {
         if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-        const mesh = o as THREE.Mesh;
-        if (mesh.isMesh && mesh.material) {
-          const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as THREE.MeshStandardMaterial;
-          if (mat.color) mat.color.lerp(new THREE.Color(tintHex), 0.35);
-          mesh.material = mat;
-        }
       });
+      gltf.scene.scale.setScalar(scale);
       this.root.add(gltf.scene);
       return {
         root: gltf.scene,
@@ -577,14 +572,39 @@ export class ProjectCEIXLiveStage {
       };
     };
 
-    Promise.all([
-      loadPoly("/models/polyfork/leo.glb", 0x1e3a8a),
-      loadPoly("/models/polyfork/owner.glb", 0x334155),
-      loadPoly("/models/polyfork/emma.glb", 0x881337),
-      loadPoly("/models/polyfork/owner.glb", 0x92400e),
-      loadPoly("/models/polyfork/sarah.glb", 0x172554),
-      loadPoly("/models/polyfork/leo.glb", 0x0f172a),
-    ])
+    // Cast resolved by `scripts/polyfork_assets.mjs cast cEIXddIdtFI` (one real Polyfork character per story character).
+    // Falls back to the 4 historical models if the cast file has not been generated yet.
+    const FALLBACK: Record<string, string> = {
+      CHAR_JASON: "/models/polyfork/leo.glb",
+      CHAR_PROVISEUR: "/models/polyfork/owner.glb",
+      CHAR_SOEUR: "/models/polyfork/emma.glb",
+      CHAR_PROFESSEUR: "/models/polyfork/owner.glb",
+      CHAR_AGENT_SECURITE_1: "/models/polyfork/sarah.glb",
+      CHAR_AGENT_SECURITE_2: "/models/polyfork/leo.glb",
+    };
+    const castPromise: Promise<Record<string, { glb: string; scale: number }>> = fetch("/casts/cEIXddIdtFI.json")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`cast HTTP ${r.status}`))))
+      .then((c) => c.characters as Record<string, { glb: string; scale: number }>)
+      .catch((e) => {
+        console.warn("cEIXddIdtFI cast not available, using fallback models:", e);
+        return {};
+      });
+
+    castPromise
+      .then((cast) => {
+        const load = (charId: string) => {
+          const entry = cast[charId];
+          return loadPoly(entry?.glb ?? FALLBACK[charId], entry?.scale ?? 1);
+        };
+        return Promise.all([
+          load("CHAR_JASON"),
+          load("CHAR_PROVISEUR"),
+          load("CHAR_SOEUR"),
+          load("CHAR_PROFESSEUR"),
+          load("CHAR_AGENT_SECURITE_1"),
+          load("CHAR_AGENT_SECURITE_2"),
+        ]);
+      })
       .then(([jason, proviseur, maya, professeur, agentMiller, agentDavis]) => {
         this.jason = jason;
         this.proviseur = proviseur;

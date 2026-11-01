@@ -36,3 +36,6 @@ frontend/public/test_outputs/*.json
 !frontend/public/models/manifest.json
 !frontend/public/models/ATTRIBUTION.txt
 !frontend/public/test_outputs/scenarios_manifest.json
+
+# Polyfork GLBs: licence forbids redistributing the files themselves. Re-download with `node scripts/polyfork_assets.mjs legacy|cast <projectId>` (pins in config/polyfork-pins.json)
+frontend/public/models/polyfork/*.glb

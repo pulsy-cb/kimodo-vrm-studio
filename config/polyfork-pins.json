@@ -1,0 +1,200 @@
+{
+  "license": "https://polyfork.dev/licensing",
+  "assets": {
+    "student-in-a-hoodie-7c8223": {
+      "sha256": "997ca54675c626728013ebfc143da16c05c209cc1f092bff42663217c22ee08b",
+      "bytes": 604744,
+      "title": "Student in a Hoodie",
+      "class": "character",
+      "kit": "university-959b66",
+      "sizeM": {
+        "x": 1.7,
+        "y": 1.74,
+        "z": 0.37
+      },
+      "triangles": 3121,
+      "source": "https://polyfork.dev/cdn/student-in-a-hoodie-7c8223.glb",
+      "page": "https://polyfork.dev/asset/student-in-a-hoodie-7c8223"
+    },
+    "skate-shop-owner-137ca9": {
+      "sha256": "696dbd42a793554760caa097a077ef00dc8798534d2368054e438c18ecf9c281",
+      "bytes": 927932,
+      "title": "Skate Shop Owner",
+      "class": "character",
+      "kit": "skatepark-0922a9",
+      "sizeM": {
+        "x": 1.63,
+        "y": 1.76,
+        "z": 0.36
+      },
+      "triangles": 4865,
+      "source": "https://polyfork.dev/cdn/skate-shop-owner-137ca9.glb",
+      "page": "https://polyfork.dev/asset/skate-shop-owner-137ca9"
+    },
+    "front-desk-clerk-99f0c2": {
+      "sha256": "e00f3031a65779903b2c007ff8ce8b9a2f1a8575c01de55d7e4d8d7404b79b02",
+      "bytes": 837932,
+      "title": "Front Desk Clerk",
+      "class": "character",
+      "kit": "casino-3dd029",
+      "sizeM": {
+        "x": 1.63,
+        "y": 1.75,
+        "z": 0.42
+      },
+      "triangles": 4411,
+      "source": "https://polyfork.dev/cdn/front-desk-clerk-99f0c2.glb",
+      "page": "https://polyfork.dev/asset/front-desk-clerk-99f0c2"
+    },
+    "teen-player-37865e": {
+      "sha256": "d0e51481f12d2dffbc6d4abf1e3ae6c92a83f9d8a4666d238976c5a0d9286bd7",
+      "bytes": 684048,
+      "title": "Teen Player",
+      "class": "character",
+      "kit": "emerald-gilded-runes-kit-abfc30",
+      "sizeM": {
+        "x": 1.41,
+        "y": 1.58,
+        "z": 0.42
+      },
+      "triangles": 3589,
+      "source": "https://polyfork.dev/cdn/teen-player-37865e.glb",
+      "page": "https://polyfork.dev/asset/teen-player-37865e"
+    },
+    "graduate-student-945ef0": {
+      "sha256": "0654d6cbe385eac390892af49ffb82b5be9df3fa96556945e77506ab210d5908",
+      "bytes": 728916,
+      "title": "Graduate Student",
+      "class": "character",
+      "kit": "research-lab-9b9b5d",
+      "sizeM": {
+        "x": 1.63,
+        "y": 1.75,
+        "z": 0.48
+      },
+      "triangles": 3815,
+      "source": "https://polyfork.dev/cdn/graduate-student-945ef0.glb",
+      "page": "https://polyfork.dev/asset/graduate-student-945ef0"
+    },
+    "site-manager-d60b95": {
+      "sha256": "33021f0964e95d9bd25cc30143942667bfa3515042b25dec7f5cc0560abfb467",
+      "bytes": 933624,
+      "title": "Site Manager",
+      "class": "character",
+      "kit": "construction-site-9e40b0",
+      "sizeM": {
+        "x": 1.87,
+        "y": 1.82,
+        "z": 0.49
+      },
+      "triangles": 4701,
+      "source": "https://polyfork.dev/cdn/site-manager-d60b95.glb",
+      "page": "https://polyfork.dev/asset/site-manager-d60b95"
+    },
+    "pupil-standing-0bd6d5": {
+      "sha256": "23beb0c2db58a89ef5507414da0b6e5b03afbc37ea8c3cd5e85a98e60bda5508",
+      "bytes": 742164,
+      "title": "Pupil Standing",
+      "class": "character",
+      "kit": "school-456eda",
+      "sizeM": {
+        "x": 1.05,
+        "y": 1.18,
+        "z": 0.27
+      },
+      "triangles": 3745,
+      "source": "https://polyfork.dev/cdn/pupil-standing-0bd6d5.glb",
+      "page": "https://polyfork.dev/asset/pupil-standing-0bd6d5"
+    },
+    "school-teacher-8b8bfc": {
+      "sha256": "3bf29a24f871c2b156b55edd61aaf10a5ea1e600e7b7ef624fa574851626b7f1",
+      "bytes": 734008,
+      "title": "School Teacher",
+      "class": "character",
+      "kit": "school-456eda",
+      "sizeM": {
+        "x": 1.72,
+        "y": 1.71,
+        "z": 0.35
+      },
+      "triangles": 3777,
+      "source": "https://polyfork.dev/cdn/school-teacher-8b8bfc.glb",
+      "page": "https://polyfork.dev/asset/school-teacher-8b8bfc"
+    },
+    "guard-bfa819": {
+      "sha256": "6dfe5bd38808ed786d998b079cbeb6dee971ccd6cc2c93f3fe321e0677bc291f",
+      "bytes": 845052,
+      "title": "Guard",
+      "class": "character",
+      "kit": "countryside-railway-9b4c57",
+      "sizeM": {
+        "x": 1.89,
+        "y": 1.83,
+        "z": 0.43
+      },
+      "triangles": 4381,
+      "source": "https://polyfork.dev/cdn/guard-bfa819.glb",
+      "page": "https://polyfork.dev/asset/guard-bfa819"
+    },
+    "casino-security-officer-adca27": {
+      "sha256": "343da85e6fa2c90f8bad7d10cdfa43b7b178f8056b6e5f33bbe9ce64048ed748",
+      "bytes": 719664,
+      "title": "Casino Security Officer",
+      "class": "character",
+      "kit": "casino-3dd029",
+      "sizeM": {
+        "x": 1.67,
+        "y": 1.71,
+        "z": 0.35
+      },
+      "triangles": 3733,
+      "source": "https://polyfork.dev/cdn/casino-security-officer-adca27.glb",
+      "page": "https://polyfork.dev/asset/casino-security-officer-adca27"
+    },
+    "pit-boss-234a94": {
+      "sha256": "cbc3bf8b05d82da66a8a33d318f2ef437defaaa9a9732efde485318ee4ca6b70",
+      "bytes": 714440,
+      "title": "Pit Boss",
+      "class": "character",
+      "kit": "casino-3dd029",
+      "sizeM": {
+        "x": 1.67,
+        "y": 1.72,
+        "z": 0.35
+      },
+      "triangles": 3721,
+      "source": "https://polyfork.dev/cdn/pit-boss-234a94.glb",
+      "page": "https://polyfork.dev/asset/pit-boss-234a94"
+    },
+    "pupil-seated-597f54": {
+      "sha256": "f08e32d603f744bcba7b8864566e371371905e0600d24c0131c7b5def021ae45",
+      "bytes": 743544,
+      "title": "Pupil Girl",
+      "class": "character",
+      "kit": "school-456eda",
+      "sizeM": {
+        "x": 1.03,
+        "y": 1.23,
+        "z": 0.4
+      },
+      "triangles": 3909,
+      "source": "https://polyfork.dev/cdn/pupil-seated-597f54.glb",
+      "page": "https://polyfork.dev/asset/pupil-seated-597f54"
+    },
+    "professor-14dc4d": {
+      "sha256": "2ac03edb00d1fb02c0d4278472f9819cb21ec8bf7b6935f28d2382d24b4ac5f3",
+      "bytes": 864240,
+      "title": "Professor",
+      "class": "character",
+      "kit": "university-959b66",
+      "sizeM": {
+        "x": 1.55,
+        "y": 1.68,
+        "z": 0.36
+      },
+      "triangles": 4385,
+      "source": "https://polyfork.dev/cdn/professor-14dc4d.glb",
+      "page": "https://polyfork.dev/asset/professor-14dc4d"
+    }
+  }
+}

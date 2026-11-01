@@ -69,6 +69,10 @@ const wordSegments = JSON.parse(readDb.tts.transcript || "[]");
 
 const FPS = candidate.draft.project.fps || 24;
 const TOTAL_FRAMES = Math.round(candidate.draft.project.durationSeconds * FPS); // 849 frames
+// Per-character Polyfork assets resolved by `node scripts/polyfork_assets.mjs cast <projectId>` (missing file = fallback models)
+const CAST_FILE = path.resolve(`frontend/public/casts/${PROJECT_ID}.json`);
+const CAST = fs.existsSync(CAST_FILE) ? JSON.parse(fs.readFileSync(CAST_FILE, "utf8")).characters : null;
+console.log(`[short-director] Cast: ${CAST ? Object.values(CAST).map((c) => c.assetId).join(", ") : "none (fallback models)"}`);
 const WIDTH = 540;
 const HEIGHT = 960;
 
@@ -385,7 +389,7 @@ await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 450
 
 // Configure full-bleed 9:16 portrait canvas and build all 3 sets + 6 Polyfork actors + props
 await page.evaluate(
-  async ({ width, height, fastCuts, wordSegments }) => {
+  async ({ width, height, fastCuts, wordSegments, cast }) => {
     window.__KIMODO_STUDIO__.setPlaying(false);
     const { THREE, scene, camera, renderer, slotA, slotB, GLTFLoader, SkeletonUtils, interactionApi: api } =
       window.__KIMODO_STUDIO__._debug;
@@ -423,15 +427,12 @@ await page.evaluate(
     }
 
     const loader = new GLTFLoader();
-    const loadPoly = async (url, tintHex = null) => {
+    const loadPoly = async (url, scale = 1) => {
       const gltf = await loader.loadAsync(url);
       gltf.scene.traverse((o) => {
         if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-        if (o.isMesh && tintHex !== null) {
-          o.material = o.material.clone();
-          o.material.color.lerp(new THREE.Color(tintHex), 0.35);
-        }
       });
+      gltf.scene.scale.setScalar(scale);
       scene.add(gltf.scene);
       return {
         root: gltf.scene,
@@ -439,13 +440,22 @@ await page.evaluate(
       };
     };
 
-    // Load the 6 cast members from Polyfork models with distinct wardrobe tints matching `candidate_cEIXddIdtFI.json`
-    const jason = await loadPoly("/models/polyfork/leo.glb", 0x1e3a8a); // Navy hoodie student
-    const proviseur = await loadPoly("/models/polyfork/owner.glb", 0x334155); // Charcoal suit principal
-    const maya = await loadPoly("/models/polyfork/emma.glb", 0x881337); // Burgundy jacket sister
-    const professeur = await loadPoly("/models/polyfork/owner.glb", 0x92400e); // Warm sweater teacher
-    const agentMiller = await loadPoly("/models/polyfork/sarah.glb", 0x172554); // Security uniform dark blue
-    const agentDavis = await loadPoly("/models/polyfork/leo.glb", 0x0f172a); // Security uniform navy
+    // Cast resolved by `scripts/polyfork_assets.mjs cast <projectId>`: one real Polyfork character per story character.
+    const FALLBACK = {
+      CHAR_JASON: "/models/polyfork/leo.glb",
+      CHAR_PROVISEUR: "/models/polyfork/owner.glb",
+      CHAR_SOEUR: "/models/polyfork/emma.glb",
+      CHAR_PROFESSEUR: "/models/polyfork/owner.glb",
+      CHAR_AGENT_SECURITE_1: "/models/polyfork/sarah.glb",
+      CHAR_AGENT_SECURITE_2: "/models/polyfork/leo.glb",
+    };
+    const loadCast = (charId) => loadPoly(cast?.[charId]?.glb ?? FALLBACK[charId], cast?.[charId]?.scale ?? 1);
+    const jason = await loadCast("CHAR_JASON");
+    const proviseur = await loadCast("CHAR_PROVISEUR");
+    const maya = await loadCast("CHAR_SOEUR");
+    const professeur = await loadCast("CHAR_PROFESSEUR");
+    const agentMiller = await loadCast("CHAR_AGENT_SECURITE_1");
+    const agentDavis = await loadCast("CHAR_AGENT_SECURITE_2");
 
     const addBox = (parent, size, pos, color, emissive = 0, opacity = 1.0) => {
       const m = new THREE.Mesh(
@@ -593,7 +603,7 @@ await page.evaluate(
       subBox,
     };
   },
-  { width: WIDTH, height: HEIGHT, fastCuts: FAST_CUTS, wordSegments },
+  { width: WIDTH, height: HEIGHT, fastCuts: FAST_CUTS, wordSegments, cast: CAST },
 );
 
 const ffmpegArgs = [

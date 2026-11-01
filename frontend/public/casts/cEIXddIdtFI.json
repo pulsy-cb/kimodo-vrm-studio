@@ -1,0 +1,204 @@
+{
+  "projectId": "cEIXddIdtFI",
+  "candidateId": "cand_6d18c7bd31ee",
+  "generatedAt": "2026-11-01T12:36:01.303Z",
+  "license": "https://polyfork.dev/licensing",
+  "characters": {
+    "CHAR_JASON": {
+      "name": "Jason",
+      "role": "student",
+      "assetId": "graduate-student-945ef0",
+      "title": "Graduate Student",
+      "kit": "research-lab-9b9b5d",
+      "glb": "/models/polyfork/graduate-student-945ef0.glb",
+      "sha256": "0654d6cbe385eac390892af49ffb82b5be9df3fa96556945e77506ab210d5908",
+      "assetHeightM": 1.75,
+      "targetHeightM": 1.78,
+      "scale": 1.017,
+      "score": 5.9,
+      "reasons": [
+        "query-rank 4.60",
+        "school-like kit",
+        "age ok"
+      ],
+      "alternatives": [
+        {
+          "id": "pupil-standing-0bd6d5",
+          "title": "Pupil Standing",
+          "score": 5.5
+        },
+        {
+          "id": "graduate-in-gown-c72050",
+          "title": "Graduate in Gown",
+          "score": 4.7
+        },
+        {
+          "id": "teen-zombie-b5bb27",
+          "title": "Teen Zombie",
+          "score": 4.6
+        }
+      ]
+    },
+    "CHAR_PROVISEUR": {
+      "name": "Le Proviseur",
+      "role": "principal",
+      "assetId": "professor-14dc4d",
+      "title": "Professor",
+      "kit": "university-959b66",
+      "glb": "/models/polyfork/professor-14dc4d.glb",
+      "sha256": "2ac03edb00d1fb02c0d4278472f9819cb21ec8bf7b6935f28d2382d24b4ac5f3",
+      "assetHeightM": 1.68,
+      "targetHeightM": 1.84,
+      "scale": 1.08,
+      "score": 99,
+      "reasons": [
+        "manual pin"
+      ],
+      "alternatives": [
+        {
+          "id": "pit-boss-234a94",
+          "title": "Pit Boss",
+          "score": 6
+        },
+        {
+          "id": "kid-in-a-skeleton-6bb49d",
+          "title": "Kid in a Skeleton Suit",
+          "score": 2.8
+        },
+        {
+          "id": "swimmer-in-a-wetsuit-9fca8f",
+          "title": "Swimmer in a Wetsuit",
+          "score": 2.3
+        }
+      ]
+    },
+    "CHAR_SOEUR": {
+      "name": "Maya",
+      "role": "student",
+      "assetId": "pupil-seated-597f54",
+      "title": "Pupil Girl",
+      "kit": "school-456eda",
+      "glb": "/models/polyfork/pupil-seated-597f54.glb",
+      "sha256": "f08e32d603f744bcba7b8864566e371371905e0600d24c0131c7b5def021ae45",
+      "assetHeightM": 1.23,
+      "targetHeightM": 1.65,
+      "scale": 1.08,
+      "score": 7.9,
+      "reasons": [
+        "query-rank 5.40",
+        "school-like kit",
+        "gender ok",
+        "age ok"
+      ],
+      "alternatives": [
+        {
+          "id": "pupil-standing-0bd6d5",
+          "title": "Pupil Standing",
+          "score": 5.5
+        },
+        {
+          "id": "kid-in-a-caped-663f11",
+          "title": "Kid in a Caped Hero Costume",
+          "score": 4.7
+        },
+        {
+          "id": "showgirl-5bfa7a",
+          "title": "Showgirl",
+          "score": 4.7
+        }
+      ]
+    },
+    "CHAR_PROFESSEUR": {
+      "name": "Le Professeur",
+      "role": "teacher",
+      "assetId": "school-teacher-8b8bfc",
+      "title": "School Teacher",
+      "kit": "school-456eda",
+      "glb": "/models/polyfork/school-teacher-8b8bfc.glb",
+      "sha256": "3bf29a24f871c2b156b55edd61aaf10a5ea1e600e7b7ef624fa574851626b7f1",
+      "assetHeightM": 1.71,
+      "targetHeightM": 1.79,
+      "scale": 1.047,
+      "score": 4.7,
+      "reasons": [
+        "query-rank 4.20",
+        "school-like kit"
+      ],
+      "alternatives": [
+        {
+          "id": "professor-14dc4d",
+          "title": "Professor",
+          "score": 1.8
+        }
+      ]
+    },
+    "CHAR_AGENT_SECURITE_1": {
+      "name": "Agent de sécurité Miller",
+      "role": "security",
+      "assetId": "guard-bfa819",
+      "title": "Guard",
+      "kit": "countryside-railway-9b4c57",
+      "glb": "/models/polyfork/guard-bfa819.glb",
+      "sha256": "6dfe5bd38808ed786d998b079cbeb6dee971ccd6cc2c93f3fe321e0677bc291f",
+      "assetHeightM": 1.83,
+      "targetHeightM": 1.82,
+      "scale": 0.995,
+      "score": 5.8,
+      "reasons": [
+        "query-rank 4.60",
+        "gender ok"
+      ],
+      "alternatives": [
+        {
+          "id": "casino-security-officer-adca27",
+          "title": "Casino Security Officer",
+          "score": 5.4
+        },
+        {
+          "id": "highway-patrol-officer-e81282",
+          "title": "Highway Patrol Officer",
+          "score": 5
+        },
+        {
+          "id": "uniformed-floor-guard-d06c03",
+          "title": "Uniformed Floor Guard",
+          "score": 4.3
+        }
+      ]
+    },
+    "CHAR_AGENT_SECURITE_2": {
+      "name": "Agent de sécurité Davis",
+      "role": "security",
+      "assetId": "casino-security-officer-adca27",
+      "title": "Casino Security Officer",
+      "kit": "casino-3dd029",
+      "glb": "/models/polyfork/casino-security-officer-adca27.glb",
+      "sha256": "343da85e6fa2c90f8bad7d10cdfa43b7b178f8056b6e5f33bbe9ce64048ed748",
+      "assetHeightM": 1.71,
+      "targetHeightM": 1.8,
+      "scale": 1.053,
+      "score": 5.4,
+      "reasons": [
+        "query-rank 4.20",
+        "gender ok"
+      ],
+      "alternatives": [
+        {
+          "id": "highway-patrol-officer-e81282",
+          "title": "Highway Patrol Officer",
+          "score": 5
+        },
+        {
+          "id": "uniformed-floor-guard-d06c03",
+          "title": "Uniformed Floor Guard",
+          "score": 4.3
+        },
+        {
+          "id": "beginner-kid-skater-1ad8ab",
+          "title": "Beginner Kid Skater",
+          "score": 3.4
+        }
+      ]
+    }
+  }
+}

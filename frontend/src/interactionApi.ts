@@ -311,6 +311,17 @@ export type {
   SlopRuntimeFrameState,
   SlopRuntimePropEntry,
 } from "./slopNewYorkRuntimeBridge";
+export {
+  evaluateFluidShortCharacterPose,
+  evaluateShortCameraCut,
+  sampleFluidTrajectory,
+} from "./studioShortDirector";
+export type {
+  FluidCharacterPoseRequest,
+  ShortCameraFraming,
+  ShortCutDefinition,
+  TrajectoryWaypoint,
+} from "./studioShortDirector";
 export type { InteractableObjectProfile, InteractionActionId } from "./interactableObjectProfile";
 export type { AvatarInteractionProfile } from "./avatarInteractionProfile";
 export type { FsmTimingWindow } from "./interactionStateMachine";

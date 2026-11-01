@@ -60,6 +60,12 @@
       "size": [0.05, 1.3, 0.55],
       "position": [-1.075, 1.2, 0.6],
       "color": "#d8dee9"
+    },
+    {
+      "setId": "CORRIDOR",
+      "size": [0.05, 0.28, 0.20],
+      "position": [-1.03, 1.20, 0.72],
+      "color": "#1e293b"
     }
   ],
   "props": [
@@ -344,8 +350,8 @@
             { "timeSeconds": 3.1, "positionMeters": { "x": -0.78, "y": 0, "z": 0.98 }, "yawDegrees": -90 },
             { "timeSeconds": 5.04, "positionMeters": { "x": -0.78, "y": 0, "z": 0.98 }, "yawDegrees": -90 },
             { "timeSeconds": 6.4, "positionMeters": { "x": -0.76, "y": 0, "z": 0.95 }, "yawDegrees": -155 },
-            { "timeSeconds": 8.5, "positionMeters": { "x": -0.68, "y": 0, "z": 0.74 }, "yawDegrees": -90 },
-            { "timeSeconds": 13.21, "positionMeters": { "x": -0.68, "y": 0, "z": 0.74 }, "yawDegrees": -90 },
+            { "timeSeconds": 8.5, "positionMeters": { "x": -0.46, "y": 0, "z": 0.72 }, "yawDegrees": -90 },
+            { "timeSeconds": 13.21, "positionMeters": { "x": -0.46, "y": 0, "z": 0.72 }, "yawDegrees": -90 },
             { "timeSeconds": 14.5, "positionMeters": { "x": -0.58, "y": 0, "z": 0.68 }, "yawDegrees": -65 },
             { "timeSeconds": 15.88, "positionMeters": { "x": -0.58, "y": 0, "z": 0.68 }, "yawDegrees": -35 }
           ],
@@ -394,14 +400,14 @@
               "startTime": 10.6,
               "endTime": 13.21,
               "lookAt": { "point": [-0.95, 1.16, 0.72] },
-              "leftHand": { "point": [-0.98, 1.18, 0.74], "weight": 0.95 },
-              "rightHand": { "point": [-0.88, 1.14, 0.68], "weight": 0.95 },
+              "leftHand": { "point": [-0.96, 1.10, 0.81], "weight": 0.95 },
+              "rightHand": { "point": [-0.92, 1.09, 0.63], "weight": 0.95 },
               "propTransforms": [
                 {
                   "propId": "PROP_PHONE",
                   "visible": true,
-                  "position": [-0.90, 1.16, 0.70],
-                  "rotation": [-0.4, 1.5707963, 0]
+                  "position": [-0.93, 1.18, 0.72],
+                  "rotation": [-0.35, 1.5707963, 0]
                 }
               ]
             },

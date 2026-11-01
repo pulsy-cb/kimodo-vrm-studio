@@ -666,8 +666,8 @@
    "frame": {
     "subject": "CHAR_JASON",
     "shot": "medium",
-    "azimuthDeg": 90,
-    "elevationDeg": 18
+    "azimuthDeg": 125,
+    "elevationDeg": 10
    }
   },
   {
@@ -710,9 +710,9 @@
    "frame": {
     "subject": "PROP_PHONE",
     "shot": "insert",
-    "azimuthDeg": 90,
-    "elevationDeg": 35,
-    "distanceScale": 0.5
+    "azimuthDeg": 80,
+    "elevationDeg": 22,
+    "distanceScale": 0.55
    }
   },
   {
@@ -755,8 +755,9 @@
    "frame": {
     "subject": "PROP_LED",
     "shot": "insert",
-    "azimuthDeg": 120,
-    "elevationDeg": 6
+    "azimuthDeg": 85,
+    "elevationDeg": 12,
+    "distanceScale": 1.1
    }
   },
   {
@@ -924,7 +925,13 @@
    },
    "subjects": [
     "CHAR_PROVISEUR"
-   ]
+   ],
+   "frame": {
+    "subject": "CHAR_PROVISEUR",
+    "shot": "close",
+    "azimuthDeg": 42,
+    "elevationDeg": 4
+   }
   },
   {
    "id": "S4_CUT_23_ORDER_DELETE",

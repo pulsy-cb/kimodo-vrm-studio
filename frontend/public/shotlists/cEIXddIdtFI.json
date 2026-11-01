@@ -318,7 +318,13 @@
    },
    "subjects": [
     "PROP_BATTERY"
-   ]
+   ],
+   "frame": {
+    "subject": "PROP_BATTERY",
+    "shot": "insert",
+    "azimuthDeg": 90,
+    "elevationDeg": 25
+   }
   },
   {
    "id": "S2_CUT_09_EXPLOSION_IMPACT",
@@ -358,7 +364,13 @@
    },
    "subjects": [
     "CHAR_SOEUR"
-   ]
+   ],
+   "frame": {
+    "subject": "CHAR_SOEUR",
+    "shot": "medium",
+    "azimuthDeg": 15,
+    "elevationDeg": 4
+   }
   },
   {
    "id": "S2_CUT_10_TURN_TO_EXIT",
@@ -438,8 +450,9 @@
    "frame": {
     "subject": "CHAR_JASON",
     "shot": "medium",
-    "azimuthDeg": 28,
-    "dollyPush": 0.35
+    "azimuthDeg": -2,
+    "dollyPush": 0.35,
+    "elevationDeg": 4
    }
   },
   {
@@ -481,9 +494,9 @@
    ],
    "frame": {
     "subject": "PROP_DOOR",
-    "shot": "insert",
-    "azimuthDeg": 90,
-    "elevationDeg": 10
+    "shot": "wide",
+    "azimuthDeg": 30,
+    "elevationDeg": 6
    }
   },
   {
@@ -526,7 +539,7 @@
    "frame": {
     "subject": "CHAR_SOEUR",
     "shot": "medium",
-    "azimuthDeg": 95,
+    "azimuthDeg": -85,
     "elevationDeg": 4
    }
   },
@@ -647,15 +660,14 @@
     "fovDeg": 25
    },
    "subjects": [
-    "PROP_WALL_BOX",
-    "CHAR_JASON"
+    "CHAR_JASON",
+    "PROP_WALL_BOX"
    ],
    "frame": {
-    "subject": "PROP_WALL_BOX",
-    "shot": "insert",
-    "azimuthDeg": 60,
-    "elevationDeg": 33,
-    "distanceScale": 0.5
+    "subject": "CHAR_JASON",
+    "shot": "medium",
+    "azimuthDeg": 90,
+    "elevationDeg": 18
    }
   },
   {
@@ -699,7 +711,7 @@
     "subject": "PROP_PHONE",
     "shot": "insert",
     "azimuthDeg": 90,
-    "elevationDeg": 10,
+    "elevationDeg": 35,
     "distanceScale": 0.5
    }
   },
@@ -782,14 +794,14 @@
     "fovDeg": 40
    },
    "subjects": [
-    "CHAR_SOEUR",
-    "CHAR_JASON"
+    "CHAR_JASON",
+    "CHAR_SOEUR"
    ],
    "frame": {
-    "subject": "CHAR_SOEUR",
+    "subject": "CHAR_JASON",
     "shot": "medium",
-    "azimuthDeg": 100,
-    "elevationDeg": 4
+    "azimuthDeg": 130,
+    "elevationDeg": 6
    }
   },
   {
@@ -1042,7 +1054,7 @@
     "subject": "PROP_KEYBOARD",
     "shot": "insert",
     "azimuthDeg": 30,
-    "elevationDeg": 52
+    "elevationDeg": 77
    }
   },
   {
@@ -1089,5 +1101,96 @@
     "elevationDeg": 4
    }
   }
- ]
+ ],
+ "decor": {
+  "glb": "/decor/shared-school-interior.glb",
+  "info": "/decor/shared-school-interior.json",
+  "note": "offset = film-space point of the real room that the scene's local origin maps onto; bounds = real room AABB in film space (QA keeps the camera inside)",
+  "stages": {
+   "SCENE_01": {
+    "room": "Vie scolaire (bureau du fond)",
+    "offset": [
+     -10.85,
+     0,
+     -8.53
+    ],
+    "yawDeg": 0,
+    "bounds": {
+     "min": [
+      -12.2,
+      0,
+      -10.9
+     ],
+     "max": [
+      -2.1,
+      3.5,
+      -0.1
+     ]
+    }
+   },
+   "SCENE_02": {
+    "room": "Classe A (bureau du professeur)",
+    "offset": [
+     3.65,
+     0,
+     8.83
+    ],
+    "yawDeg": 0,
+    "bounds": {
+     "min": [
+      2.1,
+      0,
+      0.1
+     ],
+     "max": [
+      12.2,
+      3.5,
+      10.9
+     ]
+    }
+   },
+   "SCENE_03": {
+    "room": "Couloir central (porte de la cantine)",
+    "offset": [
+     -0.8,
+     0,
+     4.35
+    ],
+    "yawDeg": 0,
+    "bounds": {
+     "min": [
+      -1.95,
+      0,
+      -10.9
+     ],
+     "max": [
+      1.95,
+      3.5,
+      10.9
+     ]
+    }
+   },
+   "SCENE_04": {
+    "room": "Vie scolaire (bureau du fond)",
+    "offset": [
+     -10.85,
+     0,
+     -8.53
+    ],
+    "yawDeg": 0,
+    "bounds": {
+     "min": [
+      -12.2,
+      0,
+      -10.9
+     ],
+     "max": [
+      -2.1,
+      3.5,
+      -0.1
+     ]
+    }
+   }
+  }
+ }
 }

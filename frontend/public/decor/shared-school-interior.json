@@ -1,0 +1,2465 @@
+{
+ "location": {
+  "id": "shared-school-interior",
+  "site": "rennrat",
+  "setId": "shared-school",
+  "mode": "interior",
+  "kind": "school",
+  "name": "École commune",
+  "furnished": true,
+  "origin": [
+   -1731,
+   0.24,
+   -864
+  ],
+  "rotation": 3.141592653589793,
+  "bounds": {
+   "min": [
+    -12.3,
+    0,
+    -10.8
+   ],
+   "max": [
+    12.3,
+    3.6,
+    10.8
+   ]
+  },
+  "anchors": {
+   "hall": [
+    0,
+    0,
+    0
+   ],
+   "classroom": [
+    7.25,
+    0,
+    -5.5
+   ],
+   "canteen": [
+    -7.25,
+    0,
+    5.5
+   ],
+   "office": [
+    -7.25,
+    0,
+    -5.5
+   ]
+  },
+  "rooms": [
+   {
+    "name": "Classe A",
+    "type": "classroom",
+    "center": [
+     7.25,
+     0,
+     5.5
+    ],
+    "bounds": {
+     "min": [
+      2,
+      0,
+      0
+     ],
+     "max": [
+      12.5,
+      3.6,
+      11
+     ]
+    },
+    "size": [
+     10.5,
+     11
+    ]
+   },
+   {
+    "name": "Classe B",
+    "type": "classroom",
+    "center": [
+     7.25,
+     0,
+     -5.5
+    ],
+    "bounds": {
+     "min": [
+      2,
+      0,
+      -11
+     ],
+     "max": [
+      12.5,
+      3.6,
+      0
+     ]
+    },
+    "size": [
+     10.5,
+     11
+    ]
+   },
+   {
+    "name": "Cantine",
+    "type": "canteen",
+    "center": [
+     -7.25,
+     0,
+     5.5
+    ],
+    "bounds": {
+     "min": [
+      -12.5,
+      0,
+      0
+     ],
+     "max": [
+      -2,
+      3.6,
+      11
+     ]
+    },
+    "size": [
+     10.5,
+     11
+    ]
+   },
+   {
+    "name": "Vie scolaire",
+    "type": "office",
+    "center": [
+     -7.25,
+     0,
+     -5.5
+    ],
+    "bounds": {
+     "min": [
+      -12.5,
+      0,
+      -11
+     ],
+     "max": [
+      -2,
+      3.6,
+      0
+     ]
+    },
+    "size": [
+     10.5,
+     11
+    ]
+   },
+   {
+    "name": "Couloir central",
+    "type": "hall",
+    "center": [
+     0,
+     0,
+     0
+    ],
+    "bounds": {
+     "min": [
+      -2,
+      0,
+      -11
+     ],
+     "max": [
+      2,
+      3.6,
+      11
+     ]
+    },
+    "size": [
+     4,
+     22
+    ]
+   }
+  ],
+  "provenance": [
+   "js/studio-layout.js",
+   "js/studio-plans.js",
+   "js/studio-sets.js",
+   "js/studio-dressing.js"
+  ],
+  "scope": "Existing fictional filming set, not surveyed city building",
+  "budget": {
+   "meshes": 1200,
+   "triangles": 800000
+  }
+ },
+ "origin": [
+  -1731,
+  0.24,
+  -864
+ ],
+ "doors": [
+  {
+   "filmPos": [
+    0.8,
+    0,
+    -11
+   ],
+   "angle": 0
+  },
+  {
+   "filmPos": [
+    0.8,
+    0,
+    11
+   ],
+   "angle": 0
+  }
+ ],
+ "furniture": [
+  {
+   "asset": "teaching-board-7ba611",
+   "film": [
+    7.25,
+    0.9,
+    10.75
+   ],
+   "size": [
+    3,
+    1.15,
+    0.18
+   ]
+  },
+  {
+   "asset": "teacher-s-desk-381eeb",
+   "film": [
+    3.65,
+    0,
+    9.35
+   ],
+   "size": [
+    1.4,
+    0.78,
+    0.7
+   ]
+  },
+  {
+   "asset": "classroom-globe-16a96e",
+   "film": [
+    3.65,
+    0.8,
+    9.35
+   ],
+   "size": [
+    0.25,
+    0.32,
+    0.19
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    7.35
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    7.35
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    7.35
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    7.35
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    7.35
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    7.35
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    7.35
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    6.7
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    7.35
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    5.7
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    5.7
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    5.7
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    5.7
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    5.7
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    5.7
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    5.7
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    5.05
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    5.7
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    4.05
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    4.05
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    4.05
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    4.05
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    4.05
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    4.05
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    4.05
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    3.4
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    4.05
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "alcove-bookcase-83894d",
+   "film": [
+    11.66,
+    0,
+    9.35
+   ],
+   "size": [
+    0.67,
+    2.2,
+    1
+   ]
+  },
+  {
+   "asset": "floor-houseplant-8fad17",
+   "film": [
+    2.65,
+    0,
+    0.64
+   ],
+   "size": [
+    0.82,
+    1.5,
+    0.75
+   ]
+  },
+  {
+   "asset": "teaching-board-7ba611",
+   "film": [
+    7.25,
+    0.9,
+    -0.25
+   ],
+   "size": [
+    3,
+    1.15,
+    0.18
+   ]
+  },
+  {
+   "asset": "teacher-s-desk-381eeb",
+   "film": [
+    3.65,
+    0,
+    -1.65
+   ],
+   "size": [
+    1.4,
+    0.78,
+    0.7
+   ]
+  },
+  {
+   "asset": "classroom-globe-16a96e",
+   "film": [
+    3.65,
+    0.8,
+    -1.65
+   ],
+   "size": [
+    0.25,
+    0.32,
+    0.19
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    -3.65
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    -3.65
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    -3.65
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    -3.65
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    -3.65
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    -3.65
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    -3.65
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    -4.3
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    -3.65
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    -5.3
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    -5.3
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    -5.3
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    -5.3
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    -5.3
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    -5.3
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    -5.3
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    -5.95
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    -5.3
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    11.25,
+    0,
+    -6.95
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    11.6,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    10.9,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    11.25,
+    0.73,
+    -6.95
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    8.58,
+    0,
+    -6.95
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.93,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    8.23,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    8.58,
+    0.73,
+    -6.95
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    5.92,
+    0,
+    -6.95
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    6.27,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    5.57,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    5.92,
+    0.73,
+    -6.95
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "pupil-table-1eebd1",
+   "film": [
+    3.25,
+    0,
+    -6.95
+   ],
+   "size": [
+    1.2,
+    0.64,
+    0.6
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    3.6,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "stacking-pupil-chair-738aac",
+   "film": [
+    2.9,
+    0,
+    -7.6
+   ],
+   "size": [
+    0.48,
+    0.71,
+    0.46
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    3.25,
+    0.73,
+    -6.95
+   ],
+   "size": [
+    0.22,
+    0.14,
+    0.17
+   ]
+  },
+  {
+   "asset": "alcove-bookcase-83894d",
+   "film": [
+    11.66,
+    0,
+    -1.65
+   ],
+   "size": [
+    0.67,
+    2.2,
+    1
+   ]
+  },
+  {
+   "asset": "floor-houseplant-8fad17",
+   "film": [
+    2.65,
+    0,
+    -10.36
+   ],
+   "size": [
+    0.82,
+    1.5,
+    0.75
+   ]
+  },
+  {
+   "asset": "servery-counter-3afbb9",
+   "film": [
+    -7.25,
+    0,
+    10.35
+   ],
+   "size": [
+    2,
+    1.3,
+    0.8
+   ]
+  },
+  {
+   "asset": "folding-dining-table-7b68ce",
+   "film": [
+    -4.63,
+    0,
+    7.35
+   ],
+   "size": [
+    2.4,
+    0.72,
+    1.4
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -4.03,
+    0,
+    8.3
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -5.22,
+    0,
+    8.3
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -4.03,
+    0,
+    6.4
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -5.22,
+    0,
+    6.4
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "folding-dining-table-7b68ce",
+   "film": [
+    -9.88,
+    0,
+    7.35
+   ],
+   "size": [
+    2.4,
+    0.72,
+    1.4
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -9.28,
+    0,
+    8.3
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -10.48,
+    0,
+    8.3
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -9.27,
+    0,
+    6.4
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -10.47,
+    0,
+    6.4
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "folding-dining-table-7b68ce",
+   "film": [
+    -4.63,
+    0,
+    4.15
+   ],
+   "size": [
+    2.4,
+    0.72,
+    1.4
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -4.03,
+    0,
+    5.1
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -5.22,
+    0,
+    5.1
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -4.03,
+    0,
+    3.2
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -5.22,
+    0,
+    3.2
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "folding-dining-table-7b68ce",
+   "film": [
+    -9.87,
+    0,
+    4.15
+   ],
+   "size": [
+    2.4,
+    0.72,
+    1.4
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -9.27,
+    0,
+    5.1
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -10.47,
+    0,
+    5.1
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -9.27,
+    0,
+    3.2
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "dining-chair-530532",
+   "film": [
+    -10.47,
+    0,
+    3.2
+   ],
+   "size": [
+    0.45,
+    0.86,
+    0.45
+   ]
+  },
+  {
+   "asset": "floor-houseplant-8fad17",
+   "film": [
+    -11.85,
+    0,
+    10.34
+   ],
+   "size": [
+    0.82,
+    1.5,
+    0.75
+   ]
+  },
+  {
+   "asset": "office-desk-021eb3",
+   "film": [
+    -3.65,
+    0,
+    -0.65
+   ],
+   "size": [
+    1.4,
+    0.75,
+    0.7
+   ]
+  },
+  {
+   "asset": "desk-monitor-32cfce",
+   "film": [
+    -3.65,
+    0.76,
+    -0.65
+   ],
+   "size": [
+    0.6,
+    0.43,
+    0.17
+   ]
+  },
+  {
+   "asset": "office-chair-7c9874",
+   "film": [
+    -3.65,
+    0,
+    -1.5
+   ],
+   "size": [
+    0.65,
+    0.87,
+    0.62
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    -4.1,
+    0.76,
+    -0.65
+   ],
+   "size": [
+    0.25,
+    0.14,
+    0.21
+   ]
+  },
+  {
+   "asset": "office-desk-021eb3",
+   "film": [
+    -10.85,
+    0,
+    -8.85
+   ],
+   "size": [
+    1.4,
+    0.75,
+    0.7
+   ]
+  },
+  {
+   "asset": "desk-monitor-32cfce",
+   "film": [
+    -10.85,
+    0.76,
+    -8.85
+   ],
+   "size": [
+    0.6,
+    0.43,
+    0.17
+   ]
+  },
+  {
+   "asset": "office-chair-7c9874",
+   "film": [
+    -10.85,
+    0,
+    -9.7
+   ],
+   "size": [
+    0.65,
+    0.87,
+    0.62
+   ]
+  },
+  {
+   "asset": "exercise-book-stack-266d9d",
+   "film": [
+    -11.3,
+    0.76,
+    -8.85
+   ],
+   "size": [
+    0.25,
+    0.14,
+    0.21
+   ]
+  },
+  {
+   "asset": "filing-cabinet-f8a251",
+   "film": [
+    -11.85,
+    0,
+    -0.71
+   ],
+   "size": [
+    0.45,
+    0.7,
+    0.62
+   ]
+  },
+  {
+   "asset": "alcove-bookcase-83894d",
+   "film": [
+    -2.84,
+    0,
+    -10.35
+   ],
+   "size": [
+    0.67,
+    2.2,
+    1
+   ]
+  },
+  {
+   "asset": "framed-wall-art-d2c8a2",
+   "film": [
+    -7.25,
+    2.9,
+    -0.15
+   ],
+   "size": [
+    0.51,
+    0.7,
+    0.06
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    10.23
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    9.21
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    8.19
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    7.17
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    3.83
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    2.81
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    1.79
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    0.77
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -0.77
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -1.79
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -2.81
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -3.83
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -7.17
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -8.19
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -9.21
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    1.64,
+    0,
+    -10.23
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    10.23
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    9.21
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    8.19
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    7.17
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    3.83
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    2.81
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    1.79
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    0.77
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -0.77
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -1.79
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -2.81
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -3.83
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -7.17
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -8.19
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -9.21
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "locker-bank-1784b8",
+   "film": [
+    -1.64,
+    0,
+    -10.23
+   ],
+   "size": [
+    0.5,
+    1.8,
+    1
+   ]
+  },
+  {
+   "asset": "fire-extinguisher-74d502",
+   "film": [
+    0.67,
+    0.55,
+    -9.99
+   ],
+   "size": [
+    0.23,
+    0.6,
+    0.2
+   ]
+  },
+  {
+   "asset": "wall-clock-0c555c",
+   "film": [
+    0,
+    4.72,
+    -10.85
+   ],
+   "size": [
+    0.35,
+    0.35,
+    0.11
+   ]
+  }
+ ],
+ "exportedAt": "2026-11-01T13:50:46.832Z",
+ "glbBytes": 3178908
+}

@@ -39,3 +39,6 @@ frontend/public/test_outputs/*.json
 
 # Polyfork GLBs: licence forbids redistributing the files themselves. Re-download with `node scripts/polyfork_assets.mjs legacy|cast <projectId>` (pins in config/polyfork-pins.json)
 frontend/public/models/polyfork/*.glb
+
+# Exported real-city decor (derived from Polyfork furniture modules: licence forbids redistributing files). Regenerate with slop-newyork/scripts/studio-decor.mjs export
+frontend/public/decor/*.glb

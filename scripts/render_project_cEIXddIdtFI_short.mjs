@@ -85,7 +85,11 @@ console.log(
 // Same file drives the live 3D stage and this renderer; an agent producing another video only has to write this file.
 const SHOTLIST_FILE = path.resolve(process.env.SHOTLIST || `frontend/public/shotlists/${PROJECT_ID}.json`);
 if (!fs.existsSync(SHOTLIST_FILE)) throw new Error(`shot list not found: ${SHOTLIST_FILE}`);
-const FAST_CUTS = JSON.parse(fs.readFileSync(SHOTLIST_FILE, "utf8")).cuts;
+const SHOT_DOC = JSON.parse(fs.readFileSync(SHOTLIST_FILE, "utf8"));
+const FAST_CUTS = SHOT_DOC.cuts;
+// Real city decor (exported by `slop-newyork/scripts/studio-decor.mjs export`) replaces the procedural box rooms when present.
+const DECOR = SHOT_DOC.decor && !process.argv.includes("--no-decor") ? SHOT_DOC.decor : null;
+console.log(`[short-director] Decor: ${DECOR ? DECOR.glb : "procedural boxes"}`);
 const CUT_SUBJECTS = Object.fromEntries(FAST_CUTS.map((c) => [c.id, c.subjects ?? []]));
 const QA = process.argv.includes("--qa");
 const QA_DIR = path.resolve(`.local/generalization/qa_${PROJECT_ID}`);
@@ -107,7 +111,7 @@ await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 450
 
 // Configure full-bleed 9:16 portrait canvas and build all 3 sets + 6 Polyfork actors + props
 await page.evaluate(
-  async ({ width, height, fastCuts, wordSegments, cast }) => {
+  async ({ width, height, fastCuts, wordSegments, cast, decor }) => {
     window.__KIMODO_STUDIO__.setPlaying(false);
     const { THREE, scene, camera, renderer, slotA, slotB, GLTFLoader, SkeletonUtils, interactionApi: api } =
       window.__KIMODO_STUDIO__._debug;
@@ -294,9 +298,25 @@ await page.evaluate(
       "position:fixed;left:18px;right:18px;bottom:26px;text-align:center;pointer-events:none;z-index:9999;";
     document.body.appendChild(subBox);
 
+    // ---- Real decor: load the exported school, keep only the story props of the procedural sets ----
+    let decorState = null;
+    if (decor) {
+      const gltf = await loader.loadAsync(decor.glb);
+      const root = new THREE.Group();
+      root.matrixAutoUpdate = false;
+      root.add(gltf.scene);
+      scene.add(root);
+      const keep = new Set([propBadge, adminMonitor, adminKeyboard, adminScreenGlow, propBattery, sparksGroup, doorPivot, boxCover, boxLed, alarmLight]);
+      for (const g of [setAdmin, setLab, setCorridor]) for (const child of g.children) if (!keep.has(child) && !child.isLight) child.visible = false;
+      // The control box needs a wall to hang on: a thin plate where the procedural wall used to be.
+      addBox(setCorridor, [0.05, 1.3, 0.55], [-1.075, 1.2, 0.6], 0xd8dee9);
+      decorState = { root, stages: decor.stages };
+    }
+
     window.__SHORT_STAGE__ = {
       fastCuts,
       wordSegments,
+      decor: decorState,
       jason,
       proviseur,
       maya,
@@ -321,7 +341,7 @@ await page.evaluate(
       subBox,
     };
   },
-  { width: WIDTH, height: HEIGHT, fastCuts: FAST_CUTS, wordSegments, cast: CAST },
+  { width: WIDTH, height: HEIGHT, fastCuts: FAST_CUTS, wordSegments, cast: CAST, decor: DECOR },
 );
 
 const ffmpegArgs = [
@@ -370,6 +390,25 @@ await page.evaluate(() => {
 
     // 1. Evaluate Fast-Cut Camera
     const camEval = api.evaluateShortCameraCut(st.fastCuts, f, 24);
+    // Place the real room so that the scene's local frame (where actors/props/cameras are authored) lands on it.
+    let stageBounds = null;
+    if (st.decor) {
+      const stg = st.decor.stages[camEval.activeCut.sceneId];
+      if (stg) {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(...stg.offset),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(stg.yawDeg || 0)),
+          new THREE.Vector3(1, 1, 1),
+        );
+        st.decor.root.matrix.copy(m.clone().invert());
+        st.decor.root.updateMatrixWorld(true);
+        const inv = m.clone().invert();
+        const lo = new THREE.Vector3(...stg.bounds.min).applyMatrix4(inv);
+        const hi = new THREE.Vector3(...stg.bounds.max).applyMatrix4(inv);
+        stageBounds = new THREE.Box3(lo.clone().min(hi), lo.clone().max(hi));
+      }
+    }
+
     camera.position.fromArray(camEval.position);
     camera.up.set(Math.sin(camEval.rollRad), Math.cos(camEval.rollRad), 0);
     camera.lookAt(...camEval.target);
@@ -797,7 +836,7 @@ await page.evaluate(() => {
     const anchors = {};
     for (const [sid, sj] of Object.entries(subjectIndex)) {
       const pos = sj.points.torso ?? sj.points.center;
-      anchors[sid] = { pos: pos.toArray(), head: sj.points.head?.toArray(), forward: sj.forward ? sj.forward.toArray() : null };
+      anchors[sid] = { pos: pos.toArray(), head: sj.points.head?.toArray(), forward: sj.forward ? sj.forward.toArray() : null, size: sj.bounds ? Math.max(...sj.bounds.getSize(new V3()).toArray()) : undefined };
     }
     // Camera re-evaluated now that subjects are posed: `frame` cuts follow their subject, absolute cuts are unchanged.
     const camFinal = api.evaluateShortCameraCut(st.fastCuts, f, 24, anchors);
@@ -836,8 +875,8 @@ await page.evaluate(() => {
         if (subjectIndex[sid]) subjects.push(subjectIndex[sid]);
         else extraIssues.push({ code: "SUBJECT_ABSENT_FROM_SCENE", severity: "error", subject: sid, message: `${sid} is declared in this cut but is not present/visible in the scene` });
       }
-      const roots = [st.setAdmin, st.setLab, st.setCorridor, st.jason.root, st.proviseur.root, st.maya.root, st.professeur.root, st.agentMiller.root, st.agentDavis.root].filter(visibleNode);
-      qa = api.analyzeShot(camera, subjects, { occluderRoots: roots, minCharacterHeightFrac: 0.1 });
+      const roots = [st.setAdmin, st.setLab, st.setCorridor, st.decor?.root, st.jason.root, st.proviseur.root, st.maya.root, st.professeur.root, st.agentMiller.root, st.agentDavis.root].filter((o) => o && visibleNode(o));
+      qa = api.analyzeShot(camera, subjects, { occluderRoots: roots, minCharacterHeightFrac: 0.1, worldBounds: stageBounds ? { min: stageBounds.min, max: stageBounds.max } : undefined });
       qa.issues.push(...extraIssues);
       if (extraIssues.some((i) => i.severity === "error")) qa.ok = false;
     }

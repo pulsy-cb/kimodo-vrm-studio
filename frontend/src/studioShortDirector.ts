@@ -74,6 +74,8 @@ export interface ShortFrameSpec {
 /** What the director knows about a subject this frame (world space). */
 export interface ShortSubjectAnchor {
   pos: [number, number, number];
+  /** Largest dimension in metres (props): insert shots size their distance from it so the object fills ~45% of the frame. */
+  size?: number;
   head?: [number, number, number];
   forward?: [number, number, number] | null;
 }
@@ -125,7 +127,11 @@ export function resolveFramedCut(
     return { pos: p.toArray() as [number, number, number], target: target.toArray() as [number, number, number], fovDeg: preset.fov };
   };
   const push = spec.dollyPush ?? 0.18;
-  const dist = preset.dist * (spec.distanceScale ?? 1);
+  const fitDist =
+    spec.shot === "insert" && a.size
+      ? THREE.MathUtils.clamp(a.size / (2 * Math.tan(THREE.MathUtils.degToRad(preset.fov) / 2) * 0.45), 0.3, 3.0)
+      : preset.dist;
+  const dist = fitDist * (spec.distanceScale ?? 1);
   return { from: mk(dist * (1 + push)), to: mk(dist) };
 }
 

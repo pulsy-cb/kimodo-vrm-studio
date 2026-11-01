@@ -208,6 +208,8 @@ export function analyzeShot(
       if (facingDot !== null && facingDot < minFacing && primary) {
         issues.push({ code: "SEEN_FROM_BEHIND", severity: "warning", subject: s.id, message: `${s.id} is seen from behind (facing dot ${facingDot})` });
       }
+    } else if (heightFrac > 1.25) {
+      issues.push({ code: "PROP_TOO_LARGE", severity: sev, subject: s.id, message: `${s.id} fills ${(heightFrac * 100).toFixed(0)}% of the frame height: camera too close, nothing legible` });
     } else if (heightFrac > 0 && heightFrac < minProp && !(inFrame.center === false)) {
       issues.push({ code: "PROP_TOO_SMALL", severity: sev, subject: s.id, message: `${s.id} is only ${(heightFrac * 100).toFixed(1)}% of the frame height` });
     }

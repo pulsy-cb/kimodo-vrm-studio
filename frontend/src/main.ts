@@ -342,20 +342,28 @@ async function bootstrapStudio(): Promise<void> {
 
   const evaluateFrame = (frameIdx: number, skipRender = false): FrameTelemetry | null => {
     if (!slotA.motion) return null;
-    const maxF = Math.max(1, slotA.motion.metadata.n_frames);
+    const v2Mode = interactionController.v2Mode;
+    const isCeixShort = v2Mode === "studio_project_cEIXddIdtFI_short";
+    const maxF = isCeixShort ? 849 : Math.max(1, slotA.motion.metadata.n_frames);
     const f = Math.max(0, Math.min(maxF - 1, Math.floor(frameIdx)));
     currentFrameInt = f;
     timelineSlider.value = String(f);
-    const sec = (f / (slotA.motion.metadata.fps || 30)).toFixed(2);
+    const fpsEval = isCeixShort ? 24 : slotA.motion.metadata.fps || 30;
+    const sec = (f / fpsEval).toFixed(2);
     frameReadout.textContent = `Frame ${String(f).padStart(3, "0")} / ${maxF} · ${sec}s`;
 
-    const v2Mode = interactionController.v2Mode;
     if (isStudioShowcaseMode(v2Mode)) {
       if (!studioShowcase) {
         studioShowcase = new StudioLiveShowcaseController(scene, () => {
           evaluateFrame(currentFrameInt);
         });
       }
+      studioShowcase.activeCamera = camera;
+      studioShowcase.activeOrbitTarget = orbit.target;
+      studioShowcase.ceixStage.setSeekCallback((targetFrame) => {
+        currentFrameFloat = targetFrame;
+        evaluateFrame(targetFrame);
+      });
       props.deskGroup.visible = false;
       props.laptopGroup.visible = false;
       props.chairGroup.visible = false;
@@ -382,6 +390,7 @@ async function bootstrapStudio(): Promise<void> {
       props.laptopGroup.visible = true;
       props.chairGroup.visible = true;
       props.bedGroup.visible = true;
+      slotA.vrm.scene.visible = true;
       slotA.vrm.scene.position.set(0, 0, 0);
       slotA.vrm.scene.rotation.set(0, 0, 0);
     }
@@ -679,7 +688,21 @@ async function bootstrapStudio(): Promise<void> {
   const setV2InteractionMode = (mode: V2InteractionModeId): FrameTelemetry | null => {
     interactionController.v2Mode = mode;
     if (v2ModeSelect) v2ModeSelect.value = mode;
-    if (isStudioShowcaseMode(mode)) {
+    if (mode === "studio_project_cEIXddIdtFI_short") {
+      totalFrames = 849;
+      timelineSlider.max = "848";
+      currentFrameFloat = 0;
+      currentFrameInt = 0;
+    } else if (slotA.motion) {
+      totalFrames = Math.max(1, slotA.motion.metadata.n_frames);
+      timelineSlider.max = String(totalFrames - 1);
+      if (currentFrameInt >= totalFrames) {
+        currentFrameFloat = 0;
+        currentFrameInt = 0;
+      }
+      camera.up.set(0, 1, 0);
+    }
+    if (isStudioShowcaseMode(mode) && mode !== "studio_project_cEIXddIdtFI_short") {
       camera.fov = 38;
       camera.updateProjectionMatrix();
       if (mode === "studio_case32_scene3_emma") {
@@ -698,6 +721,7 @@ async function bootstrapStudio(): Promise<void> {
       orbit.update();
     } else if (
       mode !== "auto_scenario" &&
+      mode !== "studio_project_cEIXddIdtFI_short" &&
       currentScenarioId !== "test4_phone_call" &&
       currentScenarioId !== "test6_multi_conversation"
     ) {
@@ -986,6 +1010,12 @@ async function bootstrapStudio(): Promise<void> {
         swaggerLink.href = manifest.swagger_url;
       }
       await loadScenario(manifest.scenarios[0].scenario_id, "vrm_json");
+      const urlProject = new URLSearchParams(window.location.search).get("project");
+      if (urlProject === "cEIXddIdtFI") {
+        setV2InteractionMode("studio_project_cEIXddIdtFI_short");
+        isPlaying = true;
+        btnPlayPause.textContent = "Pause";
+      }
     }
   } catch (err) {
     jobLogBox.textContent = `Manifest non trouvé: ${err}`;
@@ -1151,8 +1181,11 @@ async function bootstrapStudio(): Promise<void> {
     lastTime = now;
 
     if (isPlaying && slotA.motion) {
-      orbit.update();
-      const fps = slotA.motion.metadata.fps || 30;
+      const isCeix = interactionController.v2Mode === "studio_project_cEIXddIdtFI_short";
+      if (!isCeix || !studioShowcase?.ceixStage.autoDirectorCamera) {
+        orbit.update();
+      }
+      const fps = isCeix ? 24 : slotA.motion.metadata.fps || 30;
       currentFrameFloat = (currentFrameFloat + dt * fps * playbackSpeed) % totalFrames;
       const nextInt = Math.floor(currentFrameFloat);
       if (nextInt !== currentFrameInt) {

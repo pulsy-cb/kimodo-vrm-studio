@@ -28,9 +28,11 @@ import {
   type StudioSurfaceAnchor,
 } from "./slopStudioAdapter";
 import type { V2InteractionModeId } from "./interactionController";
+import { ProjectCEIXLiveStage } from "./projectCEIXLiveStage";
 import type { FrameTelemetry } from "./types";
 
 export type StudioShowcaseMode =
+  | "studio_project_cEIXddIdtFI_short"
   | "studio_case32_scene1_sarah"
   | "studio_case32_scene2_leo"
   | "studio_case32_scene3_emma"
@@ -40,6 +42,7 @@ export type StudioShowcaseMode =
 
 export function isStudioShowcaseMode(mode: V2InteractionModeId): mode is StudioShowcaseMode {
   return (
+    mode === "studio_project_cEIXddIdtFI_short" ||
     mode === "studio_case32_scene1_sarah" ||
     mode === "studio_case32_scene2_leo" ||
     mode === "studio_case32_scene3_emma" ||
@@ -56,6 +59,9 @@ interface PolyforkAssetEntry {
 
 export class StudioLiveShowcaseController {
   public readonly group: THREE.Group;
+  public readonly ceixStage: ProjectCEIXLiveStage;
+  public activeCamera?: THREE.PerspectiveCamera;
+  public activeOrbitTarget?: THREE.Vector3;
   private readonly loader = new GLTFLoader();
   private readonly polyforkCache = new Map<string, PolyforkAssetEntry>();
   private readonly loadingPromises = new Map<string, Promise<void>>();
@@ -211,10 +217,13 @@ export class StudioLiveShowcaseController {
     islandCounter.position.set(0.35, 0.44, 0.0);
     this.sleepHandoverGroup.add(bedFrame, islandCounter, this.handoverSheet);
     this.group.add(this.sleepHandoverGroup);
+
+    this.ceixStage = new ProjectCEIXLiveStage(this.group, () => this.onAssetReady());
   }
 
   public hideAll(): void {
     this.group.visible = false;
+    this.ceixStage.hide();
   }
 
   private ensurePolyforkLoaded(url: string, id: string): PolyforkAssetEntry | null {
@@ -266,6 +275,10 @@ export class StudioLiveShowcaseController {
     this.herytstoryGroup.visible = mode === "studio_herytstory_surfaces";
     this.walkGroup.visible = mode === "studio_walk_street_to_surface";
     this.sleepHandoverGroup.visible = mode === "studio_sleep_and_counter_handover";
+    if (mode !== "studio_project_cEIXddIdtFI_short") {
+      this.ceixStage.hide();
+      vrm.scene.visible = true;
+    }
 
     // Hide all cached Polyfork roots first; enable only the active one
     for (const entry of this.polyforkCache.values()) {
@@ -277,7 +290,12 @@ export class StudioLiveShowcaseController {
     let rightHandDistM = 0.0;
     let leftHandDistM = 0.0;
 
-    if (mode === "studio_case32_scene1_sarah") {
+    if (mode === "studio_project_cEIXddIdtFI_short") {
+      vrm.scene.visible = false;
+      const f849 = totalFrames >= 800 ? frameIdx : Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 848);
+      const res = this.ceixStage.evaluateFrame(f849, this.activeCamera, this.activeOrbitTarget);
+      activeSummary = res.summary;
+    } else if (mode === "studio_case32_scene1_sarah") {
       const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
       const f32 = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 235);
       if (sarah) {

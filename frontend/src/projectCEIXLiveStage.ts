@@ -19,301 +19,8 @@ import {
   type ShortCutDefinition,
 } from "./studioShortDirector";
 
-export const PROJECT_CEIX_FAST_CUTS: ShortCutDefinition[] = [
-  // ================= SCENE 1: BUREAU DU PROVISEUR (0..169f / 0.00..7.04s — 6 CUTS) =================
-  {
-    id: "S1_CUT_01_WIDE_PUSH",
-    sceneId: "SCENE_01",
-    label: "Plan 1 · Confrontation Bureau",
-    startFrame: 0,
-    endFrame: 34,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [1.15, 1.56, 2.15], target: [0.0, 1.12, -0.35], fovDeg: 54 },
-    to: { pos: [0.85, 1.46, 1.75], target: [0.0, 1.16, -0.45], fovDeg: 48 },
-  },
-  {
-    id: "S1_CUT_02_INSERT_BADGE",
-    sceneId: "SCENE_01",
-    label: "Plan 2 · Insert Badge Cloné",
-    startFrame: 34,
-    endFrame: 66,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [0.52, 1.08, 0.32], target: [0.08, 0.78, -0.18], fovDeg: 28 },
-    to: { pos: [0.38, 0.98, 0.18], target: [0.08, 0.77, -0.20], fovDeg: 24 },
-  },
-  {
-    id: "S1_CUT_03_PROVISEUR_AUTHORITY",
-    sceneId: "SCENE_01",
-    label: "Plan 3 · Contre-plongée Proviseur",
-    startFrame: 66,
-    endFrame: 105,
-    easing: "smooth",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.45, 1.18, 0.85], target: [0.0, 1.38, -0.95], fovDeg: 32 },
-    to: { pos: [-0.32, 1.22, 0.62], target: [0.0, 1.40, -0.95], fovDeg: 29 },
-  },
-  {
-    id: "S1_CUT_04_JASON_CLOSEUP",
-    sceneId: "SCENE_01",
-    label: "Plan 4 · Gros plan Jason",
-    startFrame: 105,
-    endFrame: 132,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.38, 1.24, -0.35], target: [0.0, 1.16, 1.12], fovDeg: 28 },
-    to: { pos: [0.28, 1.22, -0.15], target: [0.0, 1.16, 1.12], fovDeg: 25 },
-  },
-  {
-    id: "S1_CUT_05_ULTIMATUM_LEAN",
-    sceneId: "SCENE_01",
-    label: "Plan 5 · Ultimatum (« Un seul hack de plus »)",
-    startFrame: 132,
-    endFrame: 153,
-    easing: "punch_in",
-    shakeIntensity: 0.005,
-    from: { pos: [0.28, 1.26, 0.42], target: [0.0, 1.32, -0.88], fovDeg: 30 },
-    to: { pos: [0.16, 1.24, 0.22], target: [0.0, 1.30, -0.88], fovDeg: 26 },
-  },
-  {
-    id: "S1_CUT_06_JASON_NOD",
-    sceneId: "SCENE_01",
-    label: "Plan 6 · Réaction grave de Jason",
-    startFrame: 153,
-    endFrame: 169,
-    easing: "smooth",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.26, 1.22, 0.10], target: [0.0, 1.15, 1.12], fovDeg: 25 },
-    to: { pos: [-0.20, 1.20, 0.25], target: [0.0, 1.15, 1.12], fovDeg: 24 },
-  },
-
-  // ================= SCENE 2: LABO DE ROBOTIQUE (169..246f / 7.04..10.25s — 4 CUTS) =================
-  {
-    id: "S2_CUT_07_LAB_ESTABLISH",
-    sceneId: "SCENE_02",
-    label: "Plan 7 · Labo de Robotique (Maya)",
-    startFrame: 169,
-    endFrame: 189,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [1.05, 1.38, -0.45], target: [0.0, 1.05, 0.72], fovDeg: 40 },
-    to: { pos: [0.78, 1.30, -0.22], target: [0.0, 1.02, 0.72], fovDeg: 35 },
-  },
-  {
-    id: "S2_CUT_08_INSERT_BATTERY",
-    sceneId: "SCENE_02",
-    label: "Plan 8 · Insert Batterie en surchauffe",
-    startFrame: 189,
-    endFrame: 205,
-    easing: "punch_in",
-    shakeIntensity: 0.009,
-    from: { pos: [0.35, 1.02, 0.12], target: [0.0, 0.80, 0.56], fovDeg: 26 },
-    to: { pos: [0.22, 0.94, 0.24], target: [0.0, 0.80, 0.56], fovDeg: 20 },
-  },
-  {
-    id: "S2_CUT_09_SPARK_EXPLOSION",
-    sceneId: "SCENE_02",
-    label: "Plan 9 · EXPLOSION & Recul de Maya",
-    startFrame: 205,
-    endFrame: 228,
-    easing: "whip_out",
-    shakeIntensity: 0.022,
-    from: { pos: [-0.45, 1.18, 0.05], target: [0.0, 1.12, 0.88], fovDeg: 34, rollRad: -0.05 },
-    to: { pos: [-0.72, 1.26, -0.25], target: [0.0, 1.15, 1.12], fovDeg: 42, rollRad: 0.03 },
-  },
-  {
-    id: "S2_CUT_10_TURN_TO_EXIT",
-    sceneId: "SCENE_02",
-    label: "Plan 10 · Fuite vers la porte verrouillée",
-    startFrame: 228,
-    endFrame: 246,
-    easing: "punch_in",
-    shakeIntensity: 0.012,
-    from: { pos: [0.55, 1.28, 0.25], target: [-0.15, 1.15, 1.22], fovDeg: 36 },
-    to: { pos: [0.38, 1.25, 0.45], target: [-0.28, 1.15, 1.30], fovDeg: 32 },
-  },
-
-  // ================= SCENE 3: COULOIR EN FEU & SAUVETAGE (246..627f / 10.25..26.125s — 10 CUTS) =================
-  {
-    id: "S3_CUT_11_CORRIDOR_SPRINT",
-    sceneId: "SCENE_03",
-    label: "Plan 11 · Alarme incendie & Course de Jason",
-    startFrame: 246,
-    endFrame: 288,
-    easing: "punch_in",
-    shakeIntensity: 0.014,
-    from: { pos: [0.42, 1.25, -1.35], target: [-0.10, 1.15, 2.20], fovDeg: 44, rollRad: -0.025 },
-    to: { pos: [0.32, 1.18, -0.55], target: [-0.35, 1.15, 1.05], fovDeg: 36, rollRad: 0.015 },
-  },
-  {
-    id: "S3_CUT_12_INSERT_LOCKED_HANDLE",
-    sceneId: "SCENE_03",
-    label: "Plan 12 · Insert Poignée verrouillée (« sauf une »)",
-    startFrame: 288,
-    endFrame: 325,
-    easing: "punch_in",
-    shakeIntensity: 0.016,
-    from: { pos: [-0.22, 1.15, 0.35], target: [-0.88, 1.08, 0.92], fovDeg: 28 },
-    to: { pos: [-0.35, 1.10, 0.50], target: [-0.92, 1.06, 0.94], fovDeg: 23 },
-  },
-  {
-    id: "S3_CUT_13_MAYA_BEHIND_GLASS",
-    sceneId: "SCENE_03",
-    label: "Plan 13 · Maya piégée derrière la vitre enfumée",
-    startFrame: 325,
-    endFrame: 368,
-    easing: "punch_in",
-    shakeIntensity: 0.011,
-    from: { pos: [-0.15, 1.32, 1.05], target: [-1.35, 1.22, 1.08], fovDeg: 32 },
-    to: { pos: [-0.32, 1.30, 1.05], target: [-1.35, 1.24, 1.08], fovDeg: 26 },
-  },
-  {
-    id: "S3_CUT_14_TEACHER_ARRIVES_KEYS",
-    sceneId: "SCENE_03",
-    label: "Plan 14 · Professeur accourant avec passe-partout",
-    startFrame: 368,
-    endFrame: 412,
-    easing: "punch_in",
-    shakeIntensity: 0.012,
-    from: { pos: [-0.38, 1.28, 1.65], target: [0.32, 1.20, -1.10], fovDeg: 38 },
-    to: { pos: [-0.25, 1.26, 1.15], target: [0.28, 1.22, -0.25], fovDeg: 31 },
-  },
-  {
-    id: "S3_CUT_15_READER_RED_FAIL",
-    sceneId: "SCENE_03",
-    label: "Plan 15 · Insert Lecteur mural (Échec · LED ROUGE)",
-    startFrame: 412,
-    endFrame: 456,
-    easing: "punch_in",
-    shakeIntensity: 0.013,
-    from: { pos: [-0.25, 1.26, 0.22], target: [-1.02, 1.18, 0.72], fovDeg: 27 },
-    to: { pos: [-0.38, 1.22, 0.34], target: [-1.05, 1.18, 0.72], fovDeg: 22 },
-  },
-  {
-    id: "S3_CUT_16_RIP_WALL_BOX",
-    sceneId: "SCENE_03",
-    label: "Plan 16 · Insert Arrachage du boîtier mural",
-    startFrame: 456,
-    endFrame: 502,
-    easing: "punch_in",
-    shakeIntensity: 0.018,
-    from: { pos: [-0.12, 1.34, 0.25], target: [-1.05, 1.22, 0.72], fovDeg: 30 },
-    to: { pos: [-0.24, 1.28, 0.38], target: [-1.08, 1.20, 0.72], fovDeg: 25 },
-  },
-  {
-    id: "S3_CUT_17_PLUG_SMARTPHONE",
-    sceneId: "SCENE_03",
-    label: "Plan 17 · Insert Branchement du smartphone",
-    startFrame: 502,
-    endFrame: 538,
-    easing: "punch_in",
-    shakeIntensity: 0.008,
-    from: { pos: [-0.28, 1.24, 1.28], target: [-1.02, 1.16, 0.74], fovDeg: 26 },
-    to: { pos: [-0.36, 1.22, 1.15], target: [-1.04, 1.16, 0.74], fovDeg: 22 },
-  },
-  {
-    id: "S3_CUT_18_LOCK_GREEN",
-    sceneId: "SCENE_03",
-    label: "Plan 18 · Forçage du verrou (Voyant VERT)",
-    startFrame: 538,
-    endFrame: 564,
-    easing: "punch_in",
-    shakeIntensity: 0.007,
-    from: { pos: [0.48, 1.38, -0.35], target: [-0.95, 1.24, 0.85], fovDeg: 40 },
-    to: { pos: [0.35, 1.34, -0.15], target: [-0.95, 1.24, 0.85], fovDeg: 35 },
-  },
-  {
-    id: "S3_CUT_19_DOOR_OPENS_RESCUE",
-    sceneId: "SCENE_03",
-    label: "Plan 19 · Ouverture de la porte & libération de Maya",
-    startFrame: 564,
-    endFrame: 596,
-    easing: "whip_out",
-    shakeIntensity: 0.008,
-    from: { pos: [0.55, 1.38, 1.85], target: [-0.88, 1.18, 0.95], fovDeg: 38 },
-    to: { pos: [0.68, 1.40, 1.65], target: [-0.55, 1.18, 0.45], fovDeg: 40 },
-  },
-  {
-    id: "S3_CUT_20_CCTV_HIGH_ANGLE",
-    sceneId: "SCENE_03",
-    label: "Plan 20 · Plongée Caméra de Surveillance (CCTV REC)",
-    startFrame: 596,
-    endFrame: 627,
-    easing: "smooth",
-    shakeIntensity: 0.002,
-    from: { pos: [0.85, 2.55, -1.25], target: [-0.65, 1.15, 0.75], fovDeg: 46 },
-    to: { pos: [0.75, 2.48, -1.05], target: [-0.65, 1.18, 0.78], fovDeg: 42 },
-  },
-
-  // ================= SCENE 4: BUREAU & AGENTS DE SÉCURITÉ (627..849f / 26.125..35.375s — 6 CUTS) =================
-  {
-    id: "S4_CUT_21_SECURITY_REVIEW",
-    sceneId: "SCENE_04",
-    label: "Plan 21 · Visionnage vidéo par la sécurité",
-    startFrame: 627,
-    endFrame: 672,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.95, 1.56, 1.85], target: [-0.45, 1.18, -0.45], fovDeg: 52 },
-    to: { pos: [0.72, 1.48, 1.45], target: [-0.45, 1.18, -0.48], fovDeg: 46 },
-  },
-  {
-    id: "S4_CUT_22_PROVISEUR_COLD_STARE",
-    sceneId: "SCENE_04",
-    label: "Plan 22 · Regard glacial du Proviseur",
-    startFrame: 672,
-    endFrame: 710,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.52, 1.38, 0.25], target: [-0.12, 1.38, -0.82], fovDeg: 32 },
-    to: { pos: [-0.38, 1.40, 0.02], target: [-0.16, 1.40, -0.80], fovDeg: 27 },
-  },
-  {
-    id: "S4_CUT_23_ORDER_DELETE",
-    sceneId: "SCENE_04",
-    label: "Plan 23 · « Supprimez ça. » (Geste d'autorité)",
-    startFrame: 710,
-    endFrame: 748,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [-0.65, 1.40, 0.85], target: [-0.22, 1.26, -0.78], fovDeg: 38 },
-    to: { pos: [-0.52, 1.36, 0.58], target: [-0.22, 1.28, -0.78], fovDeg: 34 },
-  },
-  {
-    id: "S4_CUT_24_GUARDS_REACTION",
-    sceneId: "SCENE_04",
-    label: "Plan 24 · Échange de regards des agents Miller & Davis",
-    startFrame: 748,
-    endFrame: 782,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.42, 1.38, -0.15], target: [-0.75, 1.28, -0.45], fovDeg: 32 },
-    to: { pos: [0.25, 1.36, -0.18], target: [-0.75, 1.28, -0.45], fovDeg: 28 },
-  },
-  {
-    id: "S4_CUT_25_INSERT_DELETE_KEY",
-    sceneId: "SCENE_04",
-    label: "Plan 25 · Insert Suppression de la vidéo sur console",
-    startFrame: 782,
-    endFrame: 816,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [-0.15, 1.12, 0.18], target: [-0.52, 0.85, -0.32], fovDeg: 28 },
-    to: { pos: [-0.22, 1.04, 0.05], target: [-0.52, 0.82, -0.32], fovDeg: 24 },
-  },
-  {
-    id: "S4_CUT_26_FINAL_AUTHORITY",
-    sceneId: "SCENE_04",
-    label: "Plan 26 · « Jason a agi sous mes ordres. »",
-    startFrame: 816,
-    endFrame: 849,
-    easing: "smooth",
-    shakeIntensity: 0.002,
-    from: { pos: [0.48, 1.36, 0.35], target: [-0.35, 1.25, -0.65], fovDeg: 32 },
-    to: { pos: [0.35, 1.34, 0.22], target: [-0.28, 1.28, -0.72], fovDeg: 28 },
-  },
-];
+/** Shot list = data (`/shotlists/<project>.json`), shared with the video renderer (`scripts/render_project_*`). */
+export const CEIX_SHOTLIST_URL = "/shotlists/cEIXddIdtFI.json";
 
 const NARRATION_SEGMENTS = [
   { start: 0.0, end: 4.3, text: "Ce lycéen clone les badges sécurisés de ses profs jusqu'au dernier avertissement." },
@@ -337,6 +44,7 @@ export class ProjectCEIXLiveStage {
   public autoDirectorCamera = true;
   private isLoaded = false;
   private isLoading = false;
+  private cuts: ShortCutDefinition[] = [];
 
   private jason!: LoadedCastActor;
   private proviseur!: LoadedCastActor;
@@ -374,6 +82,13 @@ export class ProjectCEIXLiveStage {
     this.root.visible = false;
     parentGroup.add(this.root);
     this.buildSetsAndProps();
+    fetch(CEIX_SHOTLIST_URL)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`shot list HTTP ${r.status}`))))
+      .then((d) => {
+        this.cuts = d.cuts as ShortCutDefinition[];
+        this.onReady();
+      })
+      .catch((e) => console.error("cEIXddIdtFI shot list not available:", e));
   }
 
   public setSeekCallback(cb: (frame: number) => void): void {
@@ -640,7 +355,10 @@ export class ProjectCEIXLiveStage {
 
     const f = THREE.MathUtils.clamp(Math.round(frame849), 0, 848);
     const tGlobal = f / 24;
-    const camEval = evaluateShortCameraCut(PROJECT_CEIX_FAST_CUTS, f, 24);
+    if (!this.cuts.length) {
+      return { summary: "Chargement du plan de tournage (shot list)...", cutLabel: "", allNatural: true };
+    }
+    const camEval = evaluateShortCameraCut(this.cuts, f, 24);
 
     if (camera && this.autoDirectorCamera) {
       camera.position.fromArray(camEval.position);
@@ -656,7 +374,7 @@ export class ProjectCEIXLiveStage {
     }
 
     if (this.hudCutText) {
-      this.hudCutText.textContent = `${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/26 · ${tGlobal.toFixed(1)}s / 35.4s)`;
+      this.hudCutText.textContent = `${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/${this.cuts.length} · ${tGlobal.toFixed(1)}s / 35.4s)`;
     }
 
     const activeSeg = NARRATION_SEGMENTS.find((s) => tGlobal >= s.start && tGlobal <= s.end + 0.15);
@@ -1058,7 +776,7 @@ export class ProjectCEIXLiveStage {
     }
 
     return {
-      summary: `cEIXddIdtFI 3D Live · ${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/26)`,
+      summary: `cEIXddIdtFI 3D Live · ${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/${this.cuts.length})`,
       cutLabel: camEval.activeCut.label,
       allNatural,
     };

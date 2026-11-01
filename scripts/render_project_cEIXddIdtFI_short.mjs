@@ -80,302 +80,20 @@ console.log(
   `[short-director] Loaded "${sources.title}" (${candidate.candidateId}, ${TOTAL_FRAMES} frames @ ${FPS}fps = ${candidate.draft.project.durationSeconds}s, audio=${path.basename(audioPath)})`,
 );
 
-// Build the 26 Fast-Paced Camera Cuts (~1.35s per cut) synchronized to the narration and action beats
-const FAST_CUTS = [
-  // ================= SCENE 1: BUREAU DU PROVISEUR (0..169f / 0.00..7.04s — 6 CUTS) =================
-  {
-    id: "S1_CUT_01_WIDE_PUSH",
-    sceneId: "SCENE_01",
-    label: "Plan 1 · Confrontation Bureau",
-    startFrame: 0,
-    endFrame: 34,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [1.15, 1.56, 2.15], target: [0.0, 1.12, -0.35], fovDeg: 54 },
-    to: { pos: [0.85, 1.46, 1.75], target: [0.0, 1.16, -0.45], fovDeg: 48 },
-  },
-  {
-    id: "S1_CUT_02_INSERT_BADGE",
-    sceneId: "SCENE_01",
-    label: "Plan 2 · Insert Badge Cloné",
-    startFrame: 34,
-    endFrame: 66,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [0.52, 1.08, 0.32], target: [0.08, 0.78, -0.18], fovDeg: 28 },
-    to: { pos: [0.38, 0.98, 0.18], target: [0.08, 0.77, -0.20], fovDeg: 24 },
-  },
-  {
-    id: "S1_CUT_03_PROVISEUR_AUTHORITY",
-    sceneId: "SCENE_01",
-    label: "Plan 3 · Contre-plongée Proviseur",
-    startFrame: 66,
-    endFrame: 105,
-    easing: "smooth",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.45, 1.18, 0.85], target: [0.0, 1.38, -0.95], fovDeg: 32 },
-    to: { pos: [-0.32, 1.22, 0.62], target: [0.0, 1.40, -0.95], fovDeg: 29 },
-  },
-  {
-    id: "S1_CUT_04_JASON_CLOSEUP",
-    sceneId: "SCENE_01",
-    label: "Plan 4 · Gros plan Jason",
-    startFrame: 105,
-    endFrame: 132,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.38, 1.24, -0.35], target: [0.0, 1.16, 1.12], fovDeg: 28 },
-    to: { pos: [0.28, 1.22, -0.15], target: [0.0, 1.16, 1.12], fovDeg: 25 },
-  },
-  {
-    id: "S1_CUT_05_ULTIMATUM_LEAN",
-    sceneId: "SCENE_01",
-    label: "Plan 5 · Ultimatum (« Un seul hack de plus »)",
-    startFrame: 132,
-    endFrame: 153,
-    easing: "punch_in",
-    shakeIntensity: 0.005,
-    from: { pos: [0.28, 1.26, 0.42], target: [0.0, 1.32, -0.88], fovDeg: 30 },
-    to: { pos: [0.16, 1.24, 0.22], target: [0.0, 1.30, -0.88], fovDeg: 26 },
-  },
-  {
-    id: "S1_CUT_06_JASON_NOD",
-    sceneId: "SCENE_01",
-    label: "Plan 6 · Réaction grave de Jason",
-    startFrame: 153,
-    endFrame: 169,
-    easing: "smooth",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.26, 1.22, 0.10], target: [0.0, 1.15, 1.12], fovDeg: 25 },
-    to: { pos: [-0.20, 1.20, 0.25], target: [0.0, 1.15, 1.12], fovDeg: 24 },
-  },
 
-  // ================= SCENE 2: LABO DE ROBOTIQUE (169..246f / 7.04..10.25s — 4 CUTS) =================
-  {
-    id: "S2_CUT_07_LAB_ESTABLISH",
-    sceneId: "SCENE_02",
-    label: "Plan 7 · Labo de Robotique (Maya)",
-    startFrame: 169,
-    endFrame: 189,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [1.05, 1.38, -0.45], target: [0.0, 1.05, 0.72], fovDeg: 40 },
-    to: { pos: [0.78, 1.30, -0.22], target: [0.0, 1.02, 0.72], fovDeg: 35 },
-  },
-  {
-    id: "S2_CUT_08_INSERT_BATTERY",
-    sceneId: "SCENE_02",
-    label: "Plan 8 · Insert Batterie en surchauffe",
-    startFrame: 189,
-    endFrame: 204,
-    easing: "punch_in",
-    shakeIntensity: 0.008,
-    from: { pos: [0.38, 1.02, 0.12], target: [0.0, 0.82, 0.52], fovDeg: 28 },
-    to: { pos: [0.24, 0.94, 0.24], target: [0.0, 0.82, 0.52], fovDeg: 23 },
-  },
-  {
-    id: "S2_CUT_09_EXPLOSION_IMPACT",
-    sceneId: "SCENE_02",
-    label: "Plan 9 · EXPLOSION & Recul de Maya",
-    startFrame: 204,
-    endFrame: 226,
-    easing: "whip_out",
-    shakeIntensity: 0.028,
-    from: { pos: [-0.55, 1.25, 0.05], target: [0.08, 1.08, 1.15], fovDeg: 38, rollRad: 0.04 },
-    to: { pos: [-0.85, 1.32, -0.25], target: [0.18, 1.12, 1.38], fovDeg: 44, rollRad: -0.02 },
-  },
-  {
-    id: "S2_CUT_10_TURN_TO_EXIT",
-    sceneId: "SCENE_02",
-    label: "Plan 10 · Maya piégée par les flammes",
-    startFrame: 226,
-    endFrame: 246,
-    easing: "punch_in",
-    shakeIntensity: 0.014,
-    from: { pos: [0.95, 1.28, 0.65], target: [0.22, 1.18, 1.50], fovDeg: 34 },
-    to: { pos: [0.72, 1.24, 0.82], target: [0.25, 1.18, 1.55], fovDeg: 30 },
-  },
-
-  // ================= SCENE 3: COULOIR DU LYCÉE EN URGENCE (246..627f / 10.25..26.125s — 10 CUTS) =================
-  {
-    id: "S3_CUT_11_JASON_SPRINT",
-    sceneId: "SCENE_03",
-    label: "Plan 11 · Course de Jason sous l'alarme",
-    startFrame: 246,
-    endFrame: 288,
-    easing: "punch_in",
-    shakeIntensity: 0.012,
-    from: { pos: [0.55, 1.36, 2.25], target: [-0.45, 1.18, -0.60], fovDeg: 44 },
-    to: { pos: [0.35, 1.34, 1.85], target: [-0.82, 1.18, 0.85], fovDeg: 38 },
-  },
-  {
-    id: "S3_CUT_12_LOCKED_HANDLE",
-    sceneId: "SCENE_03",
-    label: "Plan 12 · Insert Poignée verrouillée (« sauf une »)",
-    startFrame: 288,
-    endFrame: 324,
-    easing: "punch_in",
-    shakeIntensity: 0.015,
-    from: { pos: [-0.15, 1.26, 1.75], target: [-0.98, 1.15, 1.05], fovDeg: 32 },
-    to: { pos: [-0.28, 1.22, 1.52], target: [-1.02, 1.12, 1.05], fovDeg: 27 },
-  },
-  {
-    id: "S3_CUT_13_MAYA_BEHIND_GLASS",
-    sceneId: "SCENE_03",
-    label: "Plan 13 · Maya derrière la vitre en feu",
-    startFrame: 324,
-    endFrame: 368,
-    easing: "punch_in",
-    shakeIntensity: 0.012,
-    from: { pos: [-0.38, 1.38, 0.92], target: [-1.32, 1.28, 1.12], fovDeg: 30 },
-    to: { pos: [-0.52, 1.36, 0.98], target: [-1.32, 1.28, 1.12], fovDeg: 26 },
-  },
-  {
-    id: "S3_CUT_14_TEACHER_RUNNING",
-    sceneId: "SCENE_03",
-    label: "Plan 14 · Professeur accourant avec passe-partout",
-    startFrame: 368,
-    endFrame: 414,
-    easing: "punch_in",
-    shakeIntensity: 0.012,
-    from: { pos: [-0.42, 1.35, 0.45], target: [0.25, 1.22, -4.5], fovDeg: 40 },
-    to: { pos: [-0.35, 1.32, 0.15], target: [0.18, 1.22, -2.5], fovDeg: 34 },
-  },
-  {
-    id: "S3_CUT_15_JASON_DECISION",
-    sceneId: "SCENE_03",
-    label: "Plan 15 · « Mais Jason n'attend pas »",
-    startFrame: 414,
-    endFrame: 456,
-    easing: "punch_in",
-    shakeIntensity: 0.009,
-    from: { pos: [0.25, 1.38, 1.55], target: [-0.85, 1.28, 0.85], fovDeg: 32 },
-    to: { pos: [0.12, 1.36, 1.32], target: [-0.85, 1.26, 0.82], fovDeg: 28 },
-  },
-  {
-    id: "S3_CUT_16_RIP_WALL_BOX",
-    sceneId: "SCENE_03",
-    label: "Plan 16 · Insert Arrachage du boîtier mural",
-    startFrame: 456,
-    endFrame: 502,
-    easing: "punch_in",
-    shakeIntensity: 0.018,
-    from: { pos: [-0.12, 1.34, 0.25], target: [-1.05, 1.22, 0.72], fovDeg: 30 },
-    to: { pos: [-0.24, 1.28, 0.38], target: [-1.08, 1.20, 0.72], fovDeg: 25 },
-  },
-  {
-    id: "S3_CUT_17_PLUG_SMARTPHONE",
-    sceneId: "SCENE_03",
-    label: "Plan 17 · Insert Branchement du smartphone",
-    startFrame: 502,
-    endFrame: 538,
-    easing: "punch_in",
-    shakeIntensity: 0.008,
-    from: { pos: [-0.28, 1.24, 1.28], target: [-1.02, 1.16, 0.74], fovDeg: 26 },
-    to: { pos: [-0.36, 1.22, 1.15], target: [-1.04, 1.16, 0.74], fovDeg: 22 },
-  },
-  {
-    id: "S3_CUT_18_LOCK_GREEN",
-    sceneId: "SCENE_03",
-    label: "Plan 18 · Forçage du verrou (Voyant VERT)",
-    startFrame: 538,
-    endFrame: 564,
-    easing: "punch_in",
-    shakeIntensity: 0.007,
-    from: { pos: [0.48, 1.38, -0.35], target: [-0.95, 1.24, 0.85], fovDeg: 40 },
-    to: { pos: [0.35, 1.34, -0.15], target: [-0.95, 1.24, 0.85], fovDeg: 35 },
-  },
-  {
-    id: "S3_CUT_19_DOOR_OPENS_RESCUE",
-    sceneId: "SCENE_03",
-    label: "Plan 19 · Ouverture de la porte & libération de Maya",
-    startFrame: 564,
-    endFrame: 596,
-    easing: "whip_out",
-    shakeIntensity: 0.008,
-    from: { pos: [0.55, 1.38, 1.85], target: [-0.88, 1.18, 0.95], fovDeg: 38 },
-    to: { pos: [0.68, 1.40, 1.65], target: [-0.55, 1.18, 0.45], fovDeg: 40 },
-  },
-  {
-    id: "S3_CUT_20_CCTV_HIGH_ANGLE",
-    sceneId: "SCENE_03",
-    label: "Plan 20 · Plongée Caméra de Surveillance (CCTV REC)",
-    startFrame: 596,
-    endFrame: 627,
-    easing: "smooth",
-    shakeIntensity: 0.002,
-    from: { pos: [0.85, 2.55, -1.25], target: [-0.65, 1.15, 0.75], fovDeg: 46 },
-    to: { pos: [0.75, 2.48, -1.05], target: [-0.65, 1.18, 0.78], fovDeg: 42 },
-  },
-
-  // ================= SCENE 4: BUREAU & AGENTS DE SÉCURITÉ (627..849f / 26.125..35.375s — 6 CUTS) =================
-  {
-    id: "S4_CUT_21_SECURITY_REVIEW",
-    sceneId: "SCENE_04",
-    label: "Plan 21 · Visionnage vidéo par la sécurité",
-    startFrame: 627,
-    endFrame: 672,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.95, 1.56, 1.85], target: [-0.45, 1.18, -0.45], fovDeg: 52 },
-    to: { pos: [0.72, 1.48, 1.45], target: [-0.45, 1.18, -0.48], fovDeg: 46 },
-  },
-  {
-    id: "S4_CUT_22_PROVISEUR_COLD_STARE",
-    sceneId: "SCENE_04",
-    label: "Plan 22 · Regard glacial du Proviseur",
-    startFrame: 672,
-    endFrame: 710,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [-0.52, 1.38, 0.25], target: [-0.12, 1.38, -0.82], fovDeg: 32 },
-    to: { pos: [-0.38, 1.40, 0.02], target: [-0.16, 1.40, -0.80], fovDeg: 27 },
-  },
-  {
-    id: "S4_CUT_23_ORDER_DELETE",
-    sceneId: "SCENE_04",
-    label: "Plan 23 · « Supprimez ça. » (Geste d'autorité)",
-    startFrame: 710,
-    endFrame: 748,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [-0.65, 1.40, 0.85], target: [-0.22, 1.26, -0.78], fovDeg: 38 },
-    to: { pos: [-0.52, 1.36, 0.58], target: [-0.22, 1.28, -0.78], fovDeg: 34 },
-  },
-  {
-    id: "S4_CUT_24_GUARDS_REACTION",
-    sceneId: "SCENE_04",
-    label: "Plan 24 · Échange de regards des agents Miller & Davis",
-    startFrame: 748,
-    endFrame: 782,
-    easing: "punch_in",
-    shakeIntensity: 0.003,
-    from: { pos: [0.42, 1.38, -0.15], target: [-0.75, 1.28, -0.45], fovDeg: 32 },
-    to: { pos: [0.25, 1.36, -0.18], target: [-0.75, 1.28, -0.45], fovDeg: 28 },
-  },
-  {
-    id: "S4_CUT_25_INSERT_DELETE_KEY",
-    sceneId: "SCENE_04",
-    label: "Plan 25 · Insert Suppression de la vidéo sur console",
-    startFrame: 782,
-    endFrame: 816,
-    easing: "punch_in",
-    shakeIntensity: 0.004,
-    from: { pos: [-0.15, 1.12, 0.18], target: [-0.52, 0.85, -0.32], fovDeg: 28 },
-    to: { pos: [-0.22, 1.04, 0.05], target: [-0.52, 0.82, -0.32], fovDeg: 24 },
-  },
-  {
-    id: "S4_CUT_26_FINAL_AUTHORITY",
-    sceneId: "SCENE_04",
-    label: "Plan 26 · « Jason a agi sous mes ordres. »",
-    startFrame: 816,
-    endFrame: 849,
-    easing: "smooth",
-    shakeIntensity: 0.002,
-    from: { pos: [0.48, 1.36, 0.35], target: [-0.35, 1.25, -0.65], fovDeg: 32 },
-    to: { pos: [0.35, 1.34, 0.22], target: [-0.28, 1.28, -0.72], fovDeg: 28 },
-  },
-];
+// Shot list = DATA (frontend/public/shotlists/<project>.json): camera cuts + the subjects each cut must frame.
+// Same file drives the live 3D stage and this renderer; an agent producing another video only has to write this file.
+const SHOTLIST_FILE = path.resolve(process.env.SHOTLIST || `frontend/public/shotlists/${PROJECT_ID}.json`);
+if (!fs.existsSync(SHOTLIST_FILE)) throw new Error(`shot list not found: ${SHOTLIST_FILE}`);
+const FAST_CUTS = JSON.parse(fs.readFileSync(SHOTLIST_FILE, "utf8")).cuts;
+const CUT_SUBJECTS = Object.fromEntries(FAST_CUTS.map((c) => [c.id, c.subjects ?? []]));
+const QA = process.argv.includes("--qa");
+const QA_DIR = path.resolve(`.local/generalization/qa_${PROJECT_ID}`);
+if (QA) fs.mkdirSync(QA_DIR, { recursive: true });
+// QA samples 3 frames per cut (start+2, middle, end-3); a normal render encodes every frame.
+const FRAME_LIST = QA
+  ? FAST_CUTS.flatMap((c) => [c.startFrame + 2, Math.floor((c.startFrame + c.endFrame) / 2), c.endFrame - 3])
+  : Array.from({ length: TOTAL_FRAMES }, (_, i) => i);
 
 const browser = await chromium.launch({
   headless: true,
@@ -398,7 +116,7 @@ await page.evaluate(
     if (slotB?.vrm?.scene) slotB.vrm.scene.visible = false;
 
     for (const el of document.querySelectorAll(
-      "header, aside, footer, .hud-overlay, .floating-panel, #telemetry, #scene-labels, .scene-label",
+      "header, aside, footer, .hud-overlay, #hud-overlay, .floating-panel, #telemetry, #scene-labels, .scene-label",
     )) {
       el.style.display = "none";
     }
@@ -636,16 +354,16 @@ const ffmpegArgs = [
   OUT_LOCAL,
 ];
 
-const ffmpeg = spawn("ffmpeg", ffmpegArgs, { stdio: ["pipe", "ignore", "pipe"] });
+const ffmpeg = QA ? null : spawn("ffmpeg", ffmpegArgs, { stdio: ["pipe", "ignore", "pipe"] });
 let ffmpegStderr = "";
-ffmpeg.stderr.on("data", (chunk) => {
+ffmpeg?.stderr.on("data", (chunk) => {
   ffmpegStderr += chunk.toString();
 });
 
 let naturalFrames = 0;
 
-for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
-  const frameStats = await page.evaluate((f) => {
+await page.evaluate(() => {
+  window.__evalShortFrame = ({ f, qaMap, noRender }) => {
     const { THREE, scene, camera, renderer, interactionApi: api } = window.__KIMODO_STUDIO__._debug;
     const st = window.__SHORT_STAGE__;
     const tGlobal = f / 24;
@@ -1045,6 +763,50 @@ for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
         rDavis.naturalness.isNatural;
     }
 
+    // ---- Subject index (characters + props with their REAL world positions this frame) ----
+    const V3 = THREE.Vector3;
+    const visibleNode = (o) => { for (let n = o; n; n = n.parent) if (!n.visible) return false; return true; };
+    const castMap = {
+      CHAR_JASON: st.jason, CHAR_PROVISEUR: st.proviseur, CHAR_SOEUR: st.maya, CHAR_PROFESSEUR: st.professeur,
+      CHAR_AGENT_SECURITE_1: st.agentMiller, CHAR_AGENT_SECURITE_2: st.agentDavis,
+    };
+    const propMap = {
+      PROP_BADGE: st.propBadge, PROP_BATTERY: st.propBattery, PROP_PHONE: st.jasonPhone, PROP_KEYS: st.teacherKeys,
+      PROP_WALL_BOX: st.boxCover, PROP_LED: st.boxLed, PROP_DOOR: st.doorPivot, PROP_KEYBOARD: st.adminKeyboard,
+    };
+    scene.updateMatrixWorld(true);
+    const subjectIndex = {};
+    for (const [sid, c] of Object.entries(castMap)) {
+      if (!visibleNode(c.root)) continue;
+      const hum = c.session.host.humanoid;
+      const bone = (n) => hum.getNormalizedBoneNode(n)?.getWorldPosition(new V3());
+      const q = c.root.getWorldQuaternion(new THREE.Quaternion());
+      const rootPos = c.root.getWorldPosition(new V3());
+      subjectIndex[sid] = {
+        id: sid, kind: "character", root: c.root,
+        points: { head: bone("head"), torso: bone("chest") ?? bone("spine"), feet: new V3(rootPos.x, rootPos.y + 0.03, rootPos.z) },
+        forward: new V3(0, 0, 1).applyQuaternion(q),
+      };
+    }
+    for (const [sid, o] of Object.entries(propMap)) {
+      if (!visibleNode(o)) continue;
+      const box = new THREE.Box3().setFromObject(o);
+      const center = box.getCenter(new V3());
+      subjectIndex[sid] = { id: sid, kind: "prop", root: o, bounds: box, points: { center } };
+    }
+    const anchors = {};
+    for (const [sid, sj] of Object.entries(subjectIndex)) {
+      const pos = sj.points.torso ?? sj.points.center;
+      anchors[sid] = { pos: pos.toArray(), head: sj.points.head?.toArray(), forward: sj.forward ? sj.forward.toArray() : null };
+    }
+    // Camera re-evaluated now that subjects are posed: `frame` cuts follow their subject, absolute cuts are unchanged.
+    const camFinal = api.evaluateShortCameraCut(st.fastCuts, f, 24, anchors);
+    camera.position.fromArray(camFinal.position);
+    camera.up.set(Math.sin(camFinal.rollRad), Math.cos(camFinal.rollRad), 0);
+    camera.lookAt(...camFinal.target);
+    camera.fov = camFinal.fovDeg;
+    camera.updateProjectionMatrix();
+
     // Update top HUD & dynamic word-synced Short subtitles
     const isCctv = camEval.activeCut.id === "S3_CUT_20_CCTV_HIGH_ANGLE";
     st.topBadge.innerHTML = `
@@ -1065,12 +827,90 @@ for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
       st.subBox.innerHTML = "";
     }
 
-    renderer.render(scene, camera);
-    return { allNatural, cutId: camEval.activeCut.id };
-  }, frame);
+    // ---- Geometric QA of the shot (only with --qa): is the declared subject actually framed? ----
+    let qa = null;
+    if (qaMap) {
+      const subjects = [];
+      const extraIssues = [];
+      for (const sid of qaMap[camEval.activeCut.id] || []) {
+        if (subjectIndex[sid]) subjects.push(subjectIndex[sid]);
+        else extraIssues.push({ code: "SUBJECT_ABSENT_FROM_SCENE", severity: "error", subject: sid, message: `${sid} is declared in this cut but is not present/visible in the scene` });
+      }
+      const roots = [st.setAdmin, st.setLab, st.setCorridor, st.jason.root, st.proviseur.root, st.maya.root, st.professeur.root, st.agentMiller.root, st.agentDavis.root].filter(visibleNode);
+      qa = api.analyzeShot(camera, subjects, { occluderRoots: roots, minCharacterHeightFrac: 0.1 });
+      qa.issues.push(...extraIssues);
+      if (extraIssues.some((i) => i.severity === "error")) qa.ok = false;
+    }
+
+    if (!noRender) renderer.render(scene, camera);
+    return { allNatural, cutId: camEval.activeCut.id, qa };
+  };
+});
+
+// ---- --autofix: closed loop render -> QA -> fix. For every failing `frame` cut, try alternative camera angles and keep
+// the best one (no QA error, fewest warnings, closest to the authored angle). The result is written back to the shot list.
+const AUTOFIX = process.argv.includes("--autofix");
+if (AUTOFIX) {
+  const norm = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+  const report = [];
+  for (const [idx, cut] of FAST_CUTS.entries()) {
+    if (!cut.frame || !(CUT_SUBJECTS[cut.id] ?? []).length) continue;
+    const frames = [cut.startFrame + 2, Math.floor((cut.startFrame + cut.endFrame) / 2), cut.endFrame - 3];
+    const score = async (spec) => {
+      await page.evaluate(({ idx, spec }) => { window.__SHORT_STAGE__.fastCuts[idx].frame = spec; }, { idx, spec });
+      let errors = 0;
+      let warnings = 0;
+      for (const fr of frames) {
+        const r = await page.evaluate((a) => window.__evalShortFrame(a), { f: fr, qaMap: CUT_SUBJECTS, noRender: true });
+        for (const i of r.qa.issues) (i.severity === "error" ? errors++ : warnings++);
+      }
+      return { errors, warnings };
+    };
+    const orig = cut.frame;
+    const base = await score(orig);
+    if (base.errors === 0) continue;
+    const az0 = orig.azimuthDeg ?? 0;
+    const el0 = orig.elevationDeg ?? (orig.shot === "insert" ? 24 : 4);
+    let best = { spec: orig, ...base, cost: base.errors * 100 + base.warnings };
+    const shots = [orig.shot, ...(orig.shot === "insert" ? [] : orig.shot === "wide" ? ["medium"] : ["wide"])];
+    for (const shot of shots) {
+      for (const dAz of [0, 30, -30, 60, -60, 90, -90, 135, -135, 180]) {
+        for (const dEl of [0, 12, 25]) {
+          for (const dScale of shot === "insert" ? [1, 0.7, 0.5] : [1]) {
+            const spec = { ...orig, shot, azimuthDeg: norm(az0 + dAz), elevationDeg: el0 + dEl, ...(dScale !== 1 ? { distanceScale: dScale } : {}) };
+            const r = await score(spec);
+            const cost = r.errors * 100 + r.warnings + Math.abs(dAz) / 90 + dEl / 25 + (1 - dScale) + (shot !== orig.shot ? 0.5 : 0);
+            if (cost < best.cost) best = { spec, ...r, cost };
+          }
+        }
+      }
+      if (best.errors === 0) break;
+    }
+    cut.frame = best.spec;
+    await page.evaluate(({ idx, spec }) => { window.__SHORT_STAGE__.fastCuts[idx].frame = spec; }, { idx, spec: best.spec });
+    report.push({ cutId: cut.id, before: base, after: { errors: best.errors, warnings: best.warnings }, frame: best.spec });
+    console.log(`[autofix] ${cut.id}: errors ${base.errors} -> ${best.errors} (az ${best.spec.azimuthDeg}, el ${best.spec.elevationDeg}, ${best.spec.shot})`);
+  }
+  const doc = JSON.parse(fs.readFileSync(SHOTLIST_FILE, "utf8"));
+  for (const r of report) doc.cuts.find((c) => c.id === r.cutId).frame = r.frame;
+  fs.writeFileSync(SHOTLIST_FILE, JSON.stringify(doc, null, 1) + "\n");
+  await browser.close();
+  console.log(`[autofix] ${report.length} cut(s) updated in ${SHOTLIST_FILE}`);
+  process.exit(0);
+}
+
+const qaResults = [];
+for (const frame of FRAME_LIST) {
+  const frameStats = await page.evaluate((a) => window.__evalShortFrame(a), { f: frame, qaMap: QA ? CUT_SUBJECTS : null, noRender: false });
 
   if (frameStats.allNatural) naturalFrames++;
 
+  if (QA) {
+    const file = path.join(QA_DIR, `${String(qaResults.length).padStart(3, "0")}_${frameStats.cutId}_f${frame}.png`);
+    await page.screenshot({ path: file, type: "png" });
+    qaResults.push({ cutId: frameStats.cutId, frame, file: path.basename(file), report: frameStats.qa });
+    continue;
+  }
   const jpgBuf = await page.screenshot({ type: "jpeg", quality: 92 });
   const ok = ffmpeg.stdin.write(jpgBuf);
   if (!ok) {
@@ -1082,6 +922,44 @@ for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
       `[short-director] Frame ${frame + 1}/${TOTAL_FRAMES} (${frameStats.cutId}) — natural=${naturalFrames}/${frame + 1}`,
     );
   }
+}
+
+if (QA) {
+  await browser.close();
+  const byCut = new Map();
+  for (const r of qaResults) {
+    if (!byCut.has(r.cutId)) byCut.set(r.cutId, []);
+    byCut.get(r.cutId).push(r);
+  }
+  const cuts = [...byCut.entries()].map(([cutId, rs]) => {
+    const errors = new Set();
+    const warnings = new Set();
+    for (const r of rs) for (const i of r.report.issues) (i.severity === "error" ? errors : warnings).add(`${i.code}${i.subject ? `(${i.subject})` : ""}: ${i.message}`);
+    return { cutId, label: FAST_CUTS.find((c) => c.id === cutId)?.label, expectedSubjects: CUT_SUBJECTS[cutId], ok: errors.size === 0 && (CUT_SUBJECTS[cutId] ?? []).length > 0, errors: [...errors, ...((CUT_SUBJECTS[cutId] ?? []).length ? [] : ["NO_SUBJECTS_DECLARED: this cut declares no subject, so nothing could be verified"])], warnings: [...warnings], samples: rs.map((r) => ({ frame: r.frame, image: r.file, camera: r.report.camera, subjects: r.report.subjects })) };
+  });
+  const failing = cuts.filter((c) => !c.ok);
+  const packet = {
+    projectId: PROJECT_ID,
+    generatedAt: new Date().toISOString(),
+    cast: CAST ? Object.fromEntries(Object.entries(CAST).map(([k, v]) => [k, v.assetId])) : null,
+    summary: { cuts: cuts.length, failing: failing.map((c) => c.cutId), warnings: cuts.reduce((n, c) => n + c.warnings.length, 0) },
+    // For a multimodal reviewer: look at each image and answer `visionQuestions` in addition to the geometric verdict.
+    visionQuestions: [
+      "Is the main subject of the shot clearly visible and recognisable as the expected character/prop?",
+      "Does the camera look at the action (right direction, subject not cropped, not hidden by a wall or prop)?",
+      "Is the character placement plausible (feet on the floor, standing/sitting where the furniture is, not inside an object)?",
+      "Does the decor match the scene description (office, lab, corridor)?",
+    ],
+    cuts,
+  };
+  fs.writeFileSync(path.join(QA_DIR, "review.json"), JSON.stringify(packet, null, 2) + "\n");
+  const first = (c) => c.samples[1]?.image ?? c.samples[0]?.image;
+  const files = cuts.map((c) => path.join(QA_DIR, first(c)));
+  execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...files.flatMap((f) => ["-i", f]), "-filter_complex",
+    `${files.map((_, i) => `[${i}:v]scale=216:384[v${i}]`).join(";")};${files.map((_, i) => `[v${i}]`).join("")}xstack=inputs=${files.length}:layout=${files.map((_, i) => `${(i % 9) * 216}_${Math.floor(i / 9) * 384}`).join("|")}[o]`,
+    "-map", "[o]", "-frames:v", "1", path.join(QA_DIR, "montage.png")]);
+  console.log(JSON.stringify({ qaDir: QA_DIR, ...packet.summary, failingDetails: failing.map((c) => ({ cutId: c.cutId, errors: c.errors })) }, null, 2));
+  process.exit(0);
 }
 
 ffmpeg.stdin.end();

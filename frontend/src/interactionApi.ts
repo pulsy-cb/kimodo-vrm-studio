@@ -314,14 +314,19 @@ export type {
 export {
   evaluateFluidShortCharacterPose,
   evaluateShortCameraCut,
+  resolveFramedCut,
   sampleFluidTrajectory,
 } from "./studioShortDirector";
 export type {
   FluidCharacterPoseRequest,
   ShortCameraFraming,
   ShortCutDefinition,
+  ShortFrameSpec,
+  ShortSubjectAnchor,
   TrajectoryWaypoint,
 } from "./studioShortDirector";
 export type { InteractableObjectProfile, InteractionActionId } from "./interactableObjectProfile";
 export type { AvatarInteractionProfile } from "./avatarInteractionProfile";
 export type { FsmTimingWindow } from "./interactionStateMachine";
+export { analyzeShot, summarizeQa } from "./directorQa";
+export type { QaIssue, QaOptions, QaSubject, ShotQaReport } from "./directorQa";

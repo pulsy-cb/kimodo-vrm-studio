@@ -1,0 +1,1093 @@
+{
+ "schema": "shotlist-1",
+ "projectId": "cEIXddIdtFI",
+ "fps": 24,
+ "cuts": [
+  {
+   "id": "S1_CUT_01_WIDE_PUSH",
+   "sceneId": "SCENE_01",
+   "label": "Plan 1 · Confrontation Bureau",
+   "startFrame": 0,
+   "endFrame": 34,
+   "easing": "punch_in",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     1.15,
+     1.56,
+     2.15
+    ],
+    "target": [
+     0,
+     1.12,
+     -0.35
+    ],
+    "fovDeg": 54
+   },
+   "to": {
+    "pos": [
+     0.85,
+     1.46,
+     1.75
+    ],
+    "target": [
+     0,
+     1.16,
+     -0.45
+    ],
+    "fovDeg": 48
+   },
+   "subjects": [
+    "CHAR_PROVISEUR",
+    "CHAR_JASON"
+   ]
+  },
+  {
+   "id": "S1_CUT_02_INSERT_BADGE",
+   "sceneId": "SCENE_01",
+   "label": "Plan 2 · Insert Badge Cloné",
+   "startFrame": 34,
+   "endFrame": 66,
+   "easing": "punch_in",
+   "shakeIntensity": 0.004,
+   "from": {
+    "pos": [
+     0.52,
+     1.08,
+     0.32
+    ],
+    "target": [
+     0.08,
+     0.78,
+     -0.18
+    ],
+    "fovDeg": 28
+   },
+   "to": {
+    "pos": [
+     0.38,
+     0.98,
+     0.18
+    ],
+    "target": [
+     0.08,
+     0.77,
+     -0.2
+    ],
+    "fovDeg": 24
+   },
+   "subjects": [
+    "PROP_BADGE"
+   ],
+   "frame": {
+    "subject": "PROP_BADGE",
+    "shot": "insert",
+    "azimuthDeg": 0,
+    "elevationDeg": 38
+   }
+  },
+  {
+   "id": "S1_CUT_03_PROVISEUR_AUTHORITY",
+   "sceneId": "SCENE_01",
+   "label": "Plan 3 · Contre-plongée Proviseur",
+   "startFrame": 66,
+   "endFrame": 105,
+   "easing": "smooth",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     -0.45,
+     1.18,
+     0.85
+    ],
+    "target": [
+     0,
+     1.38,
+     -0.95
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     -0.32,
+     1.22,
+     0.62
+    ],
+    "target": [
+     0,
+     1.4,
+     -0.95
+    ],
+    "fovDeg": 29
+   },
+   "subjects": [
+    "CHAR_PROVISEUR"
+   ]
+  },
+  {
+   "id": "S1_CUT_04_JASON_CLOSEUP",
+   "sceneId": "SCENE_01",
+   "label": "Plan 4 · Gros plan Jason",
+   "startFrame": 105,
+   "endFrame": 132,
+   "easing": "punch_in",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     0.38,
+     1.24,
+     -0.35
+    ],
+    "target": [
+     0,
+     1.16,
+     1.12
+    ],
+    "fovDeg": 28
+   },
+   "to": {
+    "pos": [
+     0.28,
+     1.22,
+     -0.15
+    ],
+    "target": [
+     0,
+     1.16,
+     1.12
+    ],
+    "fovDeg": 25
+   },
+   "subjects": [
+    "CHAR_JASON"
+   ]
+  },
+  {
+   "id": "S1_CUT_05_ULTIMATUM_LEAN",
+   "sceneId": "SCENE_01",
+   "label": "Plan 5 · Ultimatum (« Un seul hack de plus »)",
+   "startFrame": 132,
+   "endFrame": 153,
+   "easing": "punch_in",
+   "shakeIntensity": 0.005,
+   "from": {
+    "pos": [
+     0.28,
+     1.26,
+     0.42
+    ],
+    "target": [
+     0,
+     1.32,
+     -0.88
+    ],
+    "fovDeg": 30
+   },
+   "to": {
+    "pos": [
+     0.16,
+     1.24,
+     0.22
+    ],
+    "target": [
+     0,
+     1.3,
+     -0.88
+    ],
+    "fovDeg": 26
+   },
+   "subjects": [
+    "CHAR_PROVISEUR"
+   ],
+   "frame": {
+    "subject": "CHAR_PROVISEUR",
+    "shot": "medium",
+    "azimuthDeg": 22
+   }
+  },
+  {
+   "id": "S1_CUT_06_JASON_NOD",
+   "sceneId": "SCENE_01",
+   "label": "Plan 6 · Réaction grave de Jason",
+   "startFrame": 153,
+   "endFrame": 169,
+   "easing": "smooth",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     -0.26,
+     1.22,
+     0.1
+    ],
+    "target": [
+     0,
+     1.15,
+     1.12
+    ],
+    "fovDeg": 25
+   },
+   "to": {
+    "pos": [
+     -0.2,
+     1.2,
+     0.25
+    ],
+    "target": [
+     0,
+     1.15,
+     1.12
+    ],
+    "fovDeg": 24
+   },
+   "subjects": [
+    "CHAR_JASON"
+   ]
+  },
+  {
+   "id": "S2_CUT_07_LAB_ESTABLISH",
+   "sceneId": "SCENE_02",
+   "label": "Plan 7 · Labo de Robotique (Maya)",
+   "startFrame": 169,
+   "endFrame": 189,
+   "easing": "punch_in",
+   "shakeIntensity": 0.004,
+   "from": {
+    "pos": [
+     1.05,
+     1.38,
+     -0.45
+    ],
+    "target": [
+     0,
+     1.05,
+     0.72
+    ],
+    "fovDeg": 40
+   },
+   "to": {
+    "pos": [
+     0.78,
+     1.3,
+     -0.22
+    ],
+    "target": [
+     0,
+     1.02,
+     0.72
+    ],
+    "fovDeg": 35
+   },
+   "subjects": [
+    "CHAR_SOEUR",
+    "PROP_BATTERY"
+   ]
+  },
+  {
+   "id": "S2_CUT_08_INSERT_BATTERY",
+   "sceneId": "SCENE_02",
+   "label": "Plan 8 · Insert Batterie en surchauffe",
+   "startFrame": 189,
+   "endFrame": 204,
+   "easing": "punch_in",
+   "shakeIntensity": 0.008,
+   "from": {
+    "pos": [
+     0.38,
+     1.02,
+     0.12
+    ],
+    "target": [
+     0,
+     0.82,
+     0.52
+    ],
+    "fovDeg": 28
+   },
+   "to": {
+    "pos": [
+     0.24,
+     0.94,
+     0.24
+    ],
+    "target": [
+     0,
+     0.82,
+     0.52
+    ],
+    "fovDeg": 23
+   },
+   "subjects": [
+    "PROP_BATTERY"
+   ]
+  },
+  {
+   "id": "S2_CUT_09_EXPLOSION_IMPACT",
+   "sceneId": "SCENE_02",
+   "label": "Plan 9 · EXPLOSION & Recul de Maya",
+   "startFrame": 204,
+   "endFrame": 226,
+   "easing": "whip_out",
+   "shakeIntensity": 0.028,
+   "from": {
+    "pos": [
+     -0.55,
+     1.25,
+     0.05
+    ],
+    "target": [
+     0.08,
+     1.08,
+     1.15
+    ],
+    "fovDeg": 38,
+    "rollRad": 0.04
+   },
+   "to": {
+    "pos": [
+     -0.85,
+     1.32,
+     -0.25
+    ],
+    "target": [
+     0.18,
+     1.12,
+     1.38
+    ],
+    "fovDeg": 44,
+    "rollRad": -0.02
+   },
+   "subjects": [
+    "CHAR_SOEUR"
+   ]
+  },
+  {
+   "id": "S2_CUT_10_TURN_TO_EXIT",
+   "sceneId": "SCENE_02",
+   "label": "Plan 10 · Maya piégée par les flammes",
+   "startFrame": 226,
+   "endFrame": 246,
+   "easing": "punch_in",
+   "shakeIntensity": 0.014,
+   "from": {
+    "pos": [
+     0.95,
+     1.28,
+     0.65
+    ],
+    "target": [
+     0.22,
+     1.18,
+     1.5
+    ],
+    "fovDeg": 34
+   },
+   "to": {
+    "pos": [
+     0.72,
+     1.24,
+     0.82
+    ],
+    "target": [
+     0.25,
+     1.18,
+     1.55
+    ],
+    "fovDeg": 30
+   },
+   "subjects": [
+    "CHAR_SOEUR"
+   ]
+  },
+  {
+   "id": "S3_CUT_11_JASON_SPRINT",
+   "sceneId": "SCENE_03",
+   "label": "Plan 11 · Course de Jason sous l'alarme",
+   "startFrame": 246,
+   "endFrame": 288,
+   "easing": "punch_in",
+   "shakeIntensity": 0.012,
+   "from": {
+    "pos": [
+     0.55,
+     1.36,
+     2.25
+    ],
+    "target": [
+     -0.45,
+     1.18,
+     -0.6
+    ],
+    "fovDeg": 44
+   },
+   "to": {
+    "pos": [
+     0.35,
+     1.34,
+     1.85
+    ],
+    "target": [
+     -0.82,
+     1.18,
+     0.85
+    ],
+    "fovDeg": 38
+   },
+   "subjects": [
+    "CHAR_JASON"
+   ],
+   "frame": {
+    "subject": "CHAR_JASON",
+    "shot": "medium",
+    "azimuthDeg": 28,
+    "dollyPush": 0.35
+   }
+  },
+  {
+   "id": "S3_CUT_12_LOCKED_HANDLE",
+   "sceneId": "SCENE_03",
+   "label": "Plan 12 · Insert Poignée verrouillée (« sauf une »)",
+   "startFrame": 288,
+   "endFrame": 324,
+   "easing": "punch_in",
+   "shakeIntensity": 0.015,
+   "from": {
+    "pos": [
+     -0.15,
+     1.26,
+     1.75
+    ],
+    "target": [
+     -0.98,
+     1.15,
+     1.05
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     -0.28,
+     1.22,
+     1.52
+    ],
+    "target": [
+     -1.02,
+     1.12,
+     1.05
+    ],
+    "fovDeg": 27
+   },
+   "subjects": [
+    "PROP_DOOR"
+   ],
+   "frame": {
+    "subject": "PROP_DOOR",
+    "shot": "insert",
+    "azimuthDeg": 90,
+    "elevationDeg": 10
+   }
+  },
+  {
+   "id": "S3_CUT_13_MAYA_BEHIND_GLASS",
+   "sceneId": "SCENE_03",
+   "label": "Plan 13 · Maya derrière la vitre en feu",
+   "startFrame": 324,
+   "endFrame": 368,
+   "easing": "punch_in",
+   "shakeIntensity": 0.012,
+   "from": {
+    "pos": [
+     -0.38,
+     1.38,
+     0.92
+    ],
+    "target": [
+     -1.32,
+     1.28,
+     1.12
+    ],
+    "fovDeg": 30
+   },
+   "to": {
+    "pos": [
+     -0.52,
+     1.36,
+     0.98
+    ],
+    "target": [
+     -1.32,
+     1.28,
+     1.12
+    ],
+    "fovDeg": 26
+   },
+   "subjects": [
+    "CHAR_SOEUR"
+   ],
+   "frame": {
+    "subject": "CHAR_SOEUR",
+    "shot": "medium",
+    "azimuthDeg": 95,
+    "elevationDeg": 4
+   }
+  },
+  {
+   "id": "S3_CUT_14_TEACHER_RUNNING",
+   "sceneId": "SCENE_03",
+   "label": "Plan 14 · Professeur accourant avec passe-partout",
+   "startFrame": 368,
+   "endFrame": 414,
+   "easing": "punch_in",
+   "shakeIntensity": 0.012,
+   "from": {
+    "pos": [
+     -0.42,
+     1.35,
+     0.45
+    ],
+    "target": [
+     0.25,
+     1.22,
+     -4.5
+    ],
+    "fovDeg": 40
+   },
+   "to": {
+    "pos": [
+     -0.35,
+     1.32,
+     0.15
+    ],
+    "target": [
+     0.18,
+     1.22,
+     -2.5
+    ],
+    "fovDeg": 34
+   },
+   "subjects": [
+    "CHAR_PROFESSEUR"
+   ]
+  },
+  {
+   "id": "S3_CUT_15_JASON_DECISION",
+   "sceneId": "SCENE_03",
+   "label": "Plan 15 · « Mais Jason n'attend pas »",
+   "startFrame": 414,
+   "endFrame": 456,
+   "easing": "punch_in",
+   "shakeIntensity": 0.009,
+   "from": {
+    "pos": [
+     0.25,
+     1.38,
+     1.55
+    ],
+    "target": [
+     -0.85,
+     1.28,
+     0.85
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     0.12,
+     1.36,
+     1.32
+    ],
+    "target": [
+     -0.85,
+     1.26,
+     0.82
+    ],
+    "fovDeg": 28
+   },
+   "subjects": [
+    "CHAR_JASON"
+   ],
+   "frame": {
+    "subject": "CHAR_JASON",
+    "shot": "medium",
+    "azimuthDeg": 160,
+    "elevationDeg": 4
+   }
+  },
+  {
+   "id": "S3_CUT_16_RIP_WALL_BOX",
+   "sceneId": "SCENE_03",
+   "label": "Plan 16 · Insert Arrachage du boîtier mural",
+   "startFrame": 456,
+   "endFrame": 502,
+   "easing": "punch_in",
+   "shakeIntensity": 0.018,
+   "from": {
+    "pos": [
+     -0.12,
+     1.34,
+     0.25
+    ],
+    "target": [
+     -1.05,
+     1.22,
+     0.72
+    ],
+    "fovDeg": 30
+   },
+   "to": {
+    "pos": [
+     -0.24,
+     1.28,
+     0.38
+    ],
+    "target": [
+     -1.08,
+     1.2,
+     0.72
+    ],
+    "fovDeg": 25
+   },
+   "subjects": [
+    "PROP_WALL_BOX",
+    "CHAR_JASON"
+   ],
+   "frame": {
+    "subject": "PROP_WALL_BOX",
+    "shot": "insert",
+    "azimuthDeg": 60,
+    "elevationDeg": 33,
+    "distanceScale": 0.5
+   }
+  },
+  {
+   "id": "S3_CUT_17_PLUG_SMARTPHONE",
+   "sceneId": "SCENE_03",
+   "label": "Plan 17 · Insert Branchement du smartphone",
+   "startFrame": 502,
+   "endFrame": 538,
+   "easing": "punch_in",
+   "shakeIntensity": 0.008,
+   "from": {
+    "pos": [
+     -0.28,
+     1.24,
+     1.28
+    ],
+    "target": [
+     -1.02,
+     1.16,
+     0.74
+    ],
+    "fovDeg": 26
+   },
+   "to": {
+    "pos": [
+     -0.36,
+     1.22,
+     1.15
+    ],
+    "target": [
+     -1.04,
+     1.16,
+     0.74
+    ],
+    "fovDeg": 22
+   },
+   "subjects": [
+    "PROP_PHONE"
+   ],
+   "frame": {
+    "subject": "PROP_PHONE",
+    "shot": "insert",
+    "azimuthDeg": 90,
+    "elevationDeg": 10,
+    "distanceScale": 0.5
+   }
+  },
+  {
+   "id": "S3_CUT_18_LOCK_GREEN",
+   "sceneId": "SCENE_03",
+   "label": "Plan 18 · Forçage du verrou (Voyant VERT)",
+   "startFrame": 538,
+   "endFrame": 564,
+   "easing": "punch_in",
+   "shakeIntensity": 0.007,
+   "from": {
+    "pos": [
+     0.48,
+     1.38,
+     -0.35
+    ],
+    "target": [
+     -0.95,
+     1.24,
+     0.85
+    ],
+    "fovDeg": 40
+   },
+   "to": {
+    "pos": [
+     0.35,
+     1.34,
+     -0.15
+    ],
+    "target": [
+     -0.95,
+     1.24,
+     0.85
+    ],
+    "fovDeg": 35
+   },
+   "subjects": [
+    "PROP_LED"
+   ],
+   "frame": {
+    "subject": "PROP_LED",
+    "shot": "insert",
+    "azimuthDeg": 120,
+    "elevationDeg": 6
+   }
+  },
+  {
+   "id": "S3_CUT_19_DOOR_OPENS_RESCUE",
+   "sceneId": "SCENE_03",
+   "label": "Plan 19 · Ouverture de la porte & libération de Maya",
+   "startFrame": 564,
+   "endFrame": 596,
+   "easing": "whip_out",
+   "shakeIntensity": 0.008,
+   "from": {
+    "pos": [
+     0.55,
+     1.38,
+     1.85
+    ],
+    "target": [
+     -0.88,
+     1.18,
+     0.95
+    ],
+    "fovDeg": 38
+   },
+   "to": {
+    "pos": [
+     0.68,
+     1.4,
+     1.65
+    ],
+    "target": [
+     -0.55,
+     1.18,
+     0.45
+    ],
+    "fovDeg": 40
+   },
+   "subjects": [
+    "CHAR_SOEUR",
+    "CHAR_JASON"
+   ],
+   "frame": {
+    "subject": "CHAR_SOEUR",
+    "shot": "medium",
+    "azimuthDeg": 100,
+    "elevationDeg": 4
+   }
+  },
+  {
+   "id": "S3_CUT_20_CCTV_HIGH_ANGLE",
+   "sceneId": "SCENE_03",
+   "label": "Plan 20 · Plongée Caméra de Surveillance (CCTV REC)",
+   "startFrame": 596,
+   "endFrame": 627,
+   "easing": "smooth",
+   "shakeIntensity": 0.002,
+   "from": {
+    "pos": [
+     0.85,
+     2.55,
+     -1.25
+    ],
+    "target": [
+     -0.65,
+     1.15,
+     0.75
+    ],
+    "fovDeg": 46
+   },
+   "to": {
+    "pos": [
+     0.75,
+     2.48,
+     -1.05
+    ],
+    "target": [
+     -0.65,
+     1.18,
+     0.78
+    ],
+    "fovDeg": 42
+   },
+   "subjects": [
+    "CHAR_JASON",
+    "CHAR_SOEUR"
+   ]
+  },
+  {
+   "id": "S4_CUT_21_SECURITY_REVIEW",
+   "sceneId": "SCENE_04",
+   "label": "Plan 21 · Visionnage vidéo par la sécurité",
+   "startFrame": 627,
+   "endFrame": 672,
+   "easing": "punch_in",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     0.95,
+     1.56,
+     1.85
+    ],
+    "target": [
+     -0.45,
+     1.18,
+     -0.45
+    ],
+    "fovDeg": 52
+   },
+   "to": {
+    "pos": [
+     0.72,
+     1.48,
+     1.45
+    ],
+    "target": [
+     -0.45,
+     1.18,
+     -0.48
+    ],
+    "fovDeg": 46
+   },
+   "subjects": [
+    "CHAR_AGENT_SECURITE_1",
+    "CHAR_AGENT_SECURITE_2"
+   ],
+   "frame": {
+    "subject": "CHAR_AGENT_SECURITE_1",
+    "shot": "wide",
+    "azimuthDeg": -60,
+    "elevationDeg": 4
+   }
+  },
+  {
+   "id": "S4_CUT_22_PROVISEUR_COLD_STARE",
+   "sceneId": "SCENE_04",
+   "label": "Plan 22 · Regard glacial du Proviseur",
+   "startFrame": 672,
+   "endFrame": 710,
+   "easing": "punch_in",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     -0.52,
+     1.38,
+     0.25
+    ],
+    "target": [
+     -0.12,
+     1.38,
+     -0.82
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     -0.38,
+     1.4,
+     0.02
+    ],
+    "target": [
+     -0.16,
+     1.4,
+     -0.8
+    ],
+    "fovDeg": 27
+   },
+   "subjects": [
+    "CHAR_PROVISEUR"
+   ]
+  },
+  {
+   "id": "S4_CUT_23_ORDER_DELETE",
+   "sceneId": "SCENE_04",
+   "label": "Plan 23 · « Supprimez ça. » (Geste d'autorité)",
+   "startFrame": 710,
+   "endFrame": 748,
+   "easing": "punch_in",
+   "shakeIntensity": 0.004,
+   "from": {
+    "pos": [
+     -0.65,
+     1.4,
+     0.85
+    ],
+    "target": [
+     -0.22,
+     1.26,
+     -0.78
+    ],
+    "fovDeg": 38
+   },
+   "to": {
+    "pos": [
+     -0.52,
+     1.36,
+     0.58
+    ],
+    "target": [
+     -0.22,
+     1.28,
+     -0.78
+    ],
+    "fovDeg": 34
+   },
+   "subjects": [
+    "CHAR_PROVISEUR"
+   ],
+   "frame": {
+    "subject": "CHAR_PROVISEUR",
+    "shot": "medium",
+    "azimuthDeg": 35
+   }
+  },
+  {
+   "id": "S4_CUT_24_GUARDS_REACTION",
+   "sceneId": "SCENE_04",
+   "label": "Plan 24 · Échange de regards des agents Miller & Davis",
+   "startFrame": 748,
+   "endFrame": 782,
+   "easing": "punch_in",
+   "shakeIntensity": 0.003,
+   "from": {
+    "pos": [
+     0.42,
+     1.38,
+     -0.15
+    ],
+    "target": [
+     -0.75,
+     1.28,
+     -0.45
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     0.25,
+     1.36,
+     -0.18
+    ],
+    "target": [
+     -0.75,
+     1.28,
+     -0.45
+    ],
+    "fovDeg": 28
+   },
+   "subjects": [
+    "CHAR_AGENT_SECURITE_1",
+    "CHAR_AGENT_SECURITE_2"
+   ],
+   "frame": {
+    "subject": "CHAR_AGENT_SECURITE_1",
+    "shot": "medium",
+    "azimuthDeg": 30
+   }
+  },
+  {
+   "id": "S4_CUT_25_INSERT_DELETE_KEY",
+   "sceneId": "SCENE_04",
+   "label": "Plan 25 · Insert Suppression de la vidéo sur console",
+   "startFrame": 782,
+   "endFrame": 816,
+   "easing": "punch_in",
+   "shakeIntensity": 0.004,
+   "from": {
+    "pos": [
+     -0.15,
+     1.12,
+     0.18
+    ],
+    "target": [
+     -0.52,
+     0.85,
+     -0.32
+    ],
+    "fovDeg": 28
+   },
+   "to": {
+    "pos": [
+     -0.22,
+     1.04,
+     0.05
+    ],
+    "target": [
+     -0.52,
+     0.82,
+     -0.32
+    ],
+    "fovDeg": 24
+   },
+   "subjects": [
+    "PROP_KEYBOARD"
+   ],
+   "frame": {
+    "subject": "PROP_KEYBOARD",
+    "shot": "insert",
+    "azimuthDeg": 30,
+    "elevationDeg": 52
+   }
+  },
+  {
+   "id": "S4_CUT_26_FINAL_AUTHORITY",
+   "sceneId": "SCENE_04",
+   "label": "Plan 26 · « Jason a agi sous mes ordres. »",
+   "startFrame": 816,
+   "endFrame": 849,
+   "easing": "smooth",
+   "shakeIntensity": 0.002,
+   "from": {
+    "pos": [
+     0.48,
+     1.36,
+     0.35
+    ],
+    "target": [
+     -0.35,
+     1.25,
+     -0.65
+    ],
+    "fovDeg": 32
+   },
+   "to": {
+    "pos": [
+     0.35,
+     1.34,
+     0.22
+    ],
+    "target": [
+     -0.28,
+     1.28,
+     -0.72
+    ],
+    "fovDeg": 28
+   },
+   "subjects": [
+    "CHAR_PROVISEUR"
+   ],
+   "frame": {
+    "subject": "CHAR_PROVISEUR",
+    "shot": "medium",
+    "azimuthDeg": 50,
+    "elevationDeg": 4
+   }
+  }
+ ]
+}

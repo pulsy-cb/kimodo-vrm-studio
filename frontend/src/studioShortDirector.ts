@@ -53,16 +53,80 @@ export interface ShortCameraFraming {
   rollRad?: number;
 }
 
+/**
+ * Subject-relative framing. When a cut has `frame`, its camera is computed every frame from the subject's REAL
+ * position (so it can never miss a moving character or a prop that was placed elsewhere), instead of using the
+ * absolute `from`/`to` coordinates. Add a new video = write cuts with `frame`; no coordinates to guess.
+ */
+export interface ShortFrameSpec {
+  subject: string;
+  shot: "close" | "medium" | "wide" | "insert";
+  /** Horizontal angle around the subject: 0 = in front of a character's face / on the +Z side of a prop. */
+  azimuthDeg?: number;
+  /** Camera height angle above the subject (deg). */
+  elevationDeg?: number;
+  /** Extra distance at the start of the cut, as a fraction of the shot distance (the dolly-in). Default 0.18. */
+  dollyPush?: number;
+  /** Multiplies the preset shot distance (< 1 = closer). Used by the auto-fix to make small props legible. */
+  distanceScale?: number;
+}
+
+/** What the director knows about a subject this frame (world space). */
+export interface ShortSubjectAnchor {
+  pos: [number, number, number];
+  head?: [number, number, number];
+  forward?: [number, number, number] | null;
+}
+
 export interface ShortCutDefinition {
   id: string;
   sceneId: string;
   label: string;
   startFrame: number;
   endFrame: number;
+  /** Absolute framing (used when `frame` is absent or the subject is unknown this frame). */
   from: ShortCameraFraming;
   to: ShortCameraFraming;
+  frame?: ShortFrameSpec;
+  /** Subjects the cut must show (first = what the shot is about); checked by the geometric QA. */
+  subjects?: string[];
   easing?: "punch_in" | "smooth" | "whip_out";
   shakeIntensity?: number;
+}
+
+const FRAME_PRESETS = {
+  close: { dist: 0.95, fov: 30, lookY: "head", camDy: 0.03 },
+  medium: { dist: 2.1, fov: 38, lookY: "torsoUp", camDy: 0.25 },
+  wide: { dist: 3.6, fov: 48, lookY: "torso", camDy: 0.3 },
+  insert: { dist: 0.55, fov: 28, lookY: "center", camDy: 0 },
+} as const;
+
+/** Build the absolute from/to framings of a `frame` cut from the subject anchor. */
+export function resolveFramedCut(
+  spec: ShortFrameSpec,
+  a: ShortSubjectAnchor,
+): { from: ShortCameraFraming; to: ShortCameraFraming } {
+  const preset = FRAME_PRESETS[spec.shot];
+  const pos = new THREE.Vector3(...a.pos);
+  const head = a.head ? new THREE.Vector3(...a.head) : pos.clone().add(new THREE.Vector3(0, 0.3, 0));
+  const target = pos.clone();
+  if (spec.shot === "close") target.copy(head).add(new THREE.Vector3(0, -0.04, 0));
+  else if (spec.shot === "medium") target.y = pos.y + 0.1;
+  const base = a.forward ? new THREE.Vector3(...a.forward) : new THREE.Vector3(0, 0, 1);
+  base.y = 0;
+  if (base.lengthSq() < 1e-6) base.set(0, 0, 1);
+  base.normalize();
+  const az = THREE.MathUtils.degToRad(spec.azimuthDeg ?? (a.forward ? 18 : 0));
+  const dir = base.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), az);
+  const elev = THREE.MathUtils.degToRad(spec.elevationDeg ?? (spec.shot === "insert" ? 24 : 4));
+  const mk = (dist: number): ShortCameraFraming => {
+    const p = target.clone().addScaledVector(dir, dist * Math.cos(elev));
+    p.y = Math.max(0.35, target.y + preset.camDy * 0 + dist * Math.sin(elev));
+    return { pos: p.toArray() as [number, number, number], target: target.toArray() as [number, number, number], fovDeg: preset.fov };
+  };
+  const push = spec.dollyPush ?? 0.18;
+  const dist = preset.dist * (spec.distanceScale ?? 1);
+  return { from: mk(dist * (1 + push)), to: mk(dist) };
 }
 
 /**
@@ -72,6 +136,7 @@ export function evaluateShortCameraCut(
   cuts: ShortCutDefinition[],
   globalFrame: number,
   fps = 24,
+  anchors?: Record<string, ShortSubjectAnchor>,
 ): {
   activeCut: ShortCutDefinition;
   cutIndex: number;
@@ -82,7 +147,9 @@ export function evaluateShortCameraCut(
 } {
   let cutIndex = cuts.findIndex((c) => globalFrame >= c.startFrame && globalFrame < c.endFrame);
   if (cutIndex < 0) cutIndex = Math.max(0, cuts.length - 1);
-  const cut = cuts[cutIndex];
+  let cut = cuts[cutIndex];
+  const anchor = cut.frame ? anchors?.[cut.frame.subject] : undefined;
+  if (cut.frame && anchor) cut = { ...cut, ...resolveFramedCut(cut.frame, anchor) };
 
   const duration = Math.max(1, cut.endFrame - cut.startFrame);
   const rawU = THREE.MathUtils.clamp((globalFrame - cut.startFrame) / duration, 0, 1);

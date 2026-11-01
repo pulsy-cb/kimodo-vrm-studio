@@ -2,12 +2,14 @@
  * Drop-in Runtime Bridge (`slopNewYorkRuntimeBridge.ts`) for `slop-newyork`'s `FilmRuntime`
  * (`studio/runtime/main.mjs` & `studio/resolve32.mjs`).
  *
- * Allows `slop-newyork` to replace `applyPose` + `attachProps` in `FilmRuntime.evaluateFrame(frame)`
- * with a single call to `applyKimodoInteractionToSlopRuntime(this, state)`:
+ * Allows `slop-newyork` to run Kimodo posture, locomotion, surface placement, and object grasp IK
+ * directly inside `FilmRuntime.evaluateFrame(frame)` via `applyKimodoInteractionToSlopRuntime(this, state)`:
  * - Works seamlessly with BOTH Polyfork GLB actors (`actor.root`) AND VRM avatars (`actor.vrm`).
  * - Drives Case 32 Scene 1 (Sarah phone call -> shock view), Scene 2 (Léo PC desk + articulated mic boom),
- *   and Scene 3 (Emma cross-legged two-hand gamepad), as well as any `rennrat` / `herytstory` set
- *   surface interaction, street-to-surface walking sequence, bed sleep anchor, or counter handover.
+ *   and Scene 3 (Emma cross-legged two-hand gamepad), as well as any `rennrat` / `herytstory` / `shared-*` set
+ *   surface interaction (`placeAndSolveOnStudioSurface`), street-to-surface walking sequence
+ *   (`solveStudioNavigationAndInteractionFrame`), bed/chair posture anchor (`placeOnStudioPostureAnchor`),
+ *   or authored `pose` action (`evaluateFluidShortCharacterPose`).
  * - Enforces `enforceAnatomicalPostureNaturalness` on every actor every frame and populates `actor.contacts`
  *   in the exact format expected by `FilmRuntime.evaluateFrame`.
  */
@@ -17,8 +19,10 @@ import {
   type AnatomicalNaturalnessReport,
   enforceAnatomicalPostureNaturalness,
 } from "./anatomicalPostureGuard";
+import type { InteractionActionId } from "./interactableObjectProfile";
 import { type AvatarInput, InteractionSession } from "./interactionApi";
 import {
+  applyStudioPosture,
   extractStudioSetAnchors,
   placeAndSolveCounterHandover,
   placeAndSolveOnStudioSurface,
@@ -27,8 +31,11 @@ import {
   solveCase32LeoDeskFrame,
   solveCase32PhoneFrame,
   solveStudioNavigationAndInteractionFrame,
+  type StudioPostureKind,
   type StudioSetAnchorCatalog,
+  type StudioSurfaceAnchor,
 } from "./slopStudioAdapter";
+import { evaluateFluidShortCharacterPose } from "./studioShortDirector";
 
 export interface SlopRuntimeActorEntry {
   id: string;
@@ -63,6 +70,14 @@ export interface SlopRuntimePropEntry {
   root: THREE.Object3D;
 }
 
+export interface SlopAuthorPoseSample {
+  pelvis?: [number, number, number];
+  torso?: [number, number, number];
+  head?: [number, number, number];
+  leftHand?: [number, number, number];
+  rightHand?: [number, number, number];
+}
+
 export interface SlopRuntimeActorState {
   id: string;
   kind?: string;
@@ -74,6 +89,26 @@ export interface SlopRuntimeActorState {
     to: [number, number, number];
     heading: number;
     support?: string;
+    motion?: string;
+    pose?: {
+      from: SlopAuthorPoseSample;
+      to: SlopAuthorPoseSample;
+    };
+    surfaceInteraction?: {
+      surfaceAnchorId?: string;
+      propId: string;
+      profile: string;
+      action: InteractionActionId;
+      hand?: "left" | "right";
+    };
+    walkToSurface?: {
+      surfaceAnchorId?: string;
+      propId: string;
+      profile: string;
+      action: InteractionActionId;
+      walkFrames?: number;
+      transitionFrames?: number;
+    };
   };
 }
 
@@ -91,6 +126,11 @@ export interface SlopRuntimeFrameState {
 export interface SlopFilmRuntimeLike {
   cast: SlopRuntimeActorEntry[];
   props?: SlopRuntimePropEntry[];
+  compiled?: {
+    film?: {
+      fps?: number;
+    };
+  };
   sets?: {
     sets?: Array<{
       id: string;
@@ -112,7 +152,14 @@ export interface SlopRuntimeBridgeFrameReport {
   localFrame: number;
   actors: Array<{
     actorId: string;
-    mode: "case32_scene1_sarah" | "case32_scene2_leo" | "case32_scene3_emma" | "generic_posture";
+    mode:
+      | "case32_scene1_sarah"
+      | "case32_scene2_leo"
+      | "case32_scene3_emma"
+      | "studio_walk_to_surface"
+      | "studio_surface_interaction"
+      | "studio_posture_anchor"
+      | "generic_posture";
     contacts: Array<{ effector: string; error: number }>;
     maxContactErrorM: number;
     anatomicalNaturalness: AnatomicalNaturalnessReport;
@@ -127,9 +174,47 @@ function getOrCreateActorSession(actor: SlopRuntimeActorEntry): InteractionSessi
   return actor._kimodoSession;
 }
 
+function lerpTuple3(
+  a: [number, number, number] | undefined,
+  b: [number, number, number] | undefined,
+  t: number,
+  fallback: [number, number, number],
+): [number, number, number] {
+  const va = a ?? fallback;
+  const vb = b ?? va;
+  return [
+    THREE.MathUtils.lerp(va[0], vb[0], t),
+    THREE.MathUtils.lerp(va[1], vb[1], t),
+    THREE.MathUtils.lerp(va[2], vb[2], t),
+  ];
+}
+
+function findSurfaceAnchor(
+  catalog: StudioSetAnchorCatalog | null,
+  anchorId: string | undefined,
+  actorPos: THREE.Vector3,
+): StudioSurfaceAnchor | null {
+  if (!catalog || catalog.surfaceAnchors.length === 0) return null;
+  if (anchorId) {
+    const exact = catalog.surfaceAnchors.find((s) => s.id === anchorId || s.assetId === anchorId);
+    if (exact) return exact;
+  }
+  let best = catalog.surfaceAnchors[0];
+  let bestDist = Infinity;
+  for (const s of catalog.surfaceAnchors) {
+    const d = actorPos.distanceTo(new THREE.Vector3(...s.surfacePosition));
+    if (d < bestDist) {
+      bestDist = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
 /**
- * Drop-in replacement for `applyPose` + `attachProps` inside `slop-newyork/studio/runtime/main.mjs`.
- * Evaluates Case 32 (Scenes 1, 2, 3) or general studio interactions with full anatomical naturalness clamping.
+ * Drop-in replacement / companion for `applyPose` + `attachProps` inside `slop-newyork/studio/runtime/main.mjs`.
+ * Evaluates Case 32 (Scenes 1, 2, 3), studio surface interactions, posture anchors, or authored `pose` actions
+ * with full anatomical naturalness clamping.
  */
 export function applyKimodoInteractionToSlopRuntime(
   runtime: SlopFilmRuntimeLike,
@@ -138,6 +223,7 @@ export function applyKimodoInteractionToSlopRuntime(
   const props = runtime.props ?? [];
   const activeSet = runtime.sets?.sets?.[0];
   const setAnchorCatalog = activeSet ? extractStudioSetAnchors(activeSet) : null;
+  const fps = runtime.compiled?.film?.fps ?? 24;
 
   // Ensure world-static props (like monitors or snacks) have their world transforms applied
   for (const p of props) {
@@ -158,12 +244,17 @@ export function applyKimodoInteractionToSlopRuntime(
   for (const actor of runtime.cast) {
     const session = getOrCreateActorSession(actor);
     const actorState = state.actors.find((x) => x.id === actor.id);
+    const progress = actorState?.progress ?? 0;
+    const actorPos = new THREE.Vector3();
+    let actorHeading = 0;
+
     if (actorState) {
-      const progress = actorState.progress ?? 0;
       const fromVec = new THREE.Vector3(...actorState.action.from);
       const toVec = new THREE.Vector3(...actorState.action.to);
-      session.host.scene.position.copy(fromVec.lerp(toVec, progress));
-      session.host.scene.rotation.set(0, actorState.action.heading, 0);
+      actorPos.copy(fromVec.lerp(toVec, progress));
+      actorHeading = actorState.action.heading;
+      session.host.scene.position.copy(actorPos);
+      session.host.scene.rotation.set(0, actorHeading, 0);
       session.host.scene.updateMatrixWorld(true);
     }
 
@@ -179,7 +270,74 @@ export function applyKimodoInteractionToSlopRuntime(
     let contacts: Array<{ effector: string; error: number }> = [];
     let naturalness: AnatomicalNaturalnessReport;
 
-    if (phoneProp) {
+    if (actorState?.action.walkToSurface && setAnchorCatalog) {
+      const wSpec = actorState.action.walkToSurface;
+      const surf = findSurfaceAnchor(setAnchorCatalog, wSpec.surfaceAnchorId, actorPos);
+      const propEntry = props.find((p) => p.def.id === wSpec.propId || p.def.actor === actor.id);
+      if (surf && propEntry) {
+        mode = "studio_walk_to_surface";
+        const navRes = solveStudioNavigationAndInteractionFrame({
+          sessionOrAvatar: session,
+          catalog: setAnchorCatalog,
+          surfaceAnchor: surf,
+          objectMesh: propEntry.root,
+          profile: wSpec.profile,
+          action: wSpec.action,
+          frame: state.localFrame,
+          walkFrames: wSpec.walkFrames,
+          transitionFrames: wSpec.transitionFrames,
+        });
+        const errR = navRes.interaction?.primaryHand?.anchorPosErrorM ?? 0;
+        contacts = [
+          { effector: "LeftFoot", error: 0 },
+          { effector: "RightFoot", error: 0 },
+          { effector: "LeftHand", error: 0 },
+          { effector: "RightHand", error: errR },
+        ];
+        naturalness =
+          navRes.interaction?.anatomicalNaturalness ?? enforceAnatomicalPostureNaturalness(session.vrm);
+      } else {
+        naturalness = enforceAnatomicalPostureNaturalness(session.vrm);
+        contacts = [
+          { effector: "LeftFoot", error: 0 },
+          { effector: "RightFoot", error: 0 },
+          { effector: "LeftHand", error: 0 },
+          { effector: "RightHand", error: 0 },
+        ];
+      }
+    } else if (actorState?.action.surfaceInteraction) {
+      const sSpec = actorState.action.surfaceInteraction;
+      const surf = findSurfaceAnchor(setAnchorCatalog, sSpec.surfaceAnchorId, actorPos);
+      const propEntry = props.find((p) => p.def.id === sSpec.propId || p.def.actor === actor.id);
+      if (surf && propEntry) {
+        mode = "studio_surface_interaction";
+        const surfRes = placeAndSolveOnStudioSurface({
+          sessionOrAvatar: session,
+          surfaceAnchor: surf,
+          objectMesh: propEntry.root,
+          profile: sSpec.profile,
+          action: sSpec.action,
+          frame: state.localFrame,
+          hand: sSpec.hand,
+        });
+        const errP = surfRes.interaction.primaryHand?.anchorPosErrorM ?? 0;
+        contacts = [
+          { effector: "LeftFoot", error: 0 },
+          { effector: "RightFoot", error: 0 },
+          { effector: "LeftHand", error: sSpec.hand === "left" ? errP : 0 },
+          { effector: "RightHand", error: sSpec.hand === "left" ? 0 : errP },
+        ];
+        naturalness = surfRes.interaction.anatomicalNaturalness;
+      } else {
+        naturalness = enforceAnatomicalPostureNaturalness(session.vrm);
+        contacts = [
+          { effector: "LeftFoot", error: 0 },
+          { effector: "RightFoot", error: 0 },
+          { effector: "LeftHand", error: 0 },
+          { effector: "RightHand", error: 0 },
+        ];
+      }
+    } else if (phoneProp) {
       mode = "case32_scene1_sarah";
       const res = solveCase32PhoneFrame(session, phoneProp.root, state.localFrame, {
         mode: "call_then_shock_view",
@@ -229,7 +387,64 @@ export function applyKimodoInteractionToSlopRuntime(
         { effector: "RightHand", error: errR },
       ];
       naturalness = res.anatomicalNaturalness;
+    } else if (
+      actorState?.action.support &&
+      setAnchorCatalog?.postureAnchors.some((a) => a.id === actorState.action.support) &&
+      !actorState.action.pose
+    ) {
+      mode = "studio_posture_anchor";
+      const anchor = setAnchorCatalog.postureAnchors.find((a) => a.id === actorState.action.support)!;
+      placeOnStudioPostureAnchor(session, anchor);
+      naturalness = enforceAnatomicalPostureNaturalness(session.vrm);
+      contacts = [
+        { effector: "LeftFoot", error: 0 },
+        { effector: "RightFoot", error: 0 },
+        { effector: "LeftHand", error: 0 },
+        { effector: "RightHand", error: 0 },
+      ];
+    } else if (actorState?.action.pose) {
+      const pFrom = actorState.action.pose.from;
+      const pTo = actorState.action.pose.to;
+      const pelvis = lerpTuple3(pFrom.pelvis, pTo.pelvis, progress, [0, 0.92, 0]);
+      const torso = lerpTuple3(pFrom.torso, pTo.torso, progress, [0, 0, 0]);
+      const lHandLocal = lerpTuple3(pFrom.leftHand, pTo.leftHand, progress, [0.22, 0.82, 0.08]);
+      const rHandLocal = lerpTuple3(pFrom.rightHand, pTo.rightHand, progress, [-0.22, 0.82, 0.08]);
+
+      let posture: StudioPostureKind = "standing";
+      if (pelvis[1] < 0.35 || actorState.action.support?.includes("rug")) {
+        posture = "crossleg";
+      } else if (pelvis[1] < 0.68 || actorState.action.support?.includes("chair")) {
+        posture = "seated";
+      } else if (actorState.action.support?.includes("bed")) {
+        posture = "sleep";
+      }
+
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), actorHeading);
+      const lHandWorld = new THREE.Vector3(...lHandLocal).applyQuaternion(qYaw).add(actorPos);
+      const rHandWorld = new THREE.Vector3(...rHandLocal).applyQuaternion(qYaw).add(actorPos);
+
+      const poseRes = evaluateFluidShortCharacterPose({
+        sessionOrAvatar: session,
+        position: actorPos,
+        headingRad: actorHeading,
+        posture,
+        seatSurfaceYM: posture === "seated" ? Math.max(0.38, pelvis[1] - 0.1) : undefined,
+        timeSeconds: state.localFrame / fps,
+        torsoEulerOffsetRad: torso,
+        leftHandTargetWorld: lHandWorld,
+        leftHandWeight: 0.85,
+        rightHandTargetWorld: rHandWorld,
+        rightHandWeight: 0.85,
+      });
+      naturalness = poseRes.naturalness;
+      contacts = [
+        { effector: "LeftFoot", error: 0 },
+        { effector: "RightFoot", error: 0 },
+        { effector: "LeftHand", error: 0 },
+        { effector: "RightHand", error: 0 },
+      ];
     } else {
+      applyStudioPosture(session, "standing");
       naturalness = enforceAnatomicalPostureNaturalness(session.vrm);
       contacts = [
         { effector: "LeftFoot", error: 0 },
@@ -239,6 +454,7 @@ export function applyKimodoInteractionToSlopRuntime(
       ];
     }
 
+    actor.root.updateMatrixWorld(true);
     const maxContactErrorM = contacts.reduce((acc, c) => Math.max(acc, c.error), 0);
     actor.contacts = contacts;
     if (actor.adapter) {

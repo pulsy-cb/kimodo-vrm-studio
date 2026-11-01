@@ -330,3 +330,20 @@ export type { AvatarInteractionProfile } from "./avatarInteractionProfile";
 export type { FsmTimingWindow } from "./interactionStateMachine";
 export { analyzeShot, summarizeQa } from "./directorQa";
 export type { QaIssue, QaOptions, QaSubject, ShotQaReport } from "./directorQa";
+export { buildStagingRuntime, evaluateStagingFrame } from "./studioShortStaging";
+export type {
+  ProceduralBoxSpec,
+  StagingActorPhaseSpec,
+  StagingActorTrackSpec,
+  StagingDecorStageSpec,
+  StagingDocument,
+  StagingHandTargetSpec,
+  StagingKimodoInteractionSpec,
+  StagingLoadedActor,
+  StagingLookAtSpec,
+  StagingPropAnimationSpec,
+  StagingPropSpec,
+  StagingPropTransformSpec,
+  StagingRuntime,
+  StagingSceneSpec,
+} from "./studioShortStaging";

@@ -15,8 +15,8 @@ export default defineConfig({
       fileName: () => "kimodo-interaction.js",
     },
     rollupOptions: {
-      // The host studio provides Three.js and three-vrm (single shared instance, required for instanceof checks).
-      external: ["three", "@pixiv/three-vrm", /^three\//],
+      // The host studio provides Three.js (single shared instance); @pixiv/three-vrm is bundled so hosts without it in their importmap work out of the box.
+      external: ["three", /^three\//],
     },
   },
 });

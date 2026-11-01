@@ -1,0 +1,633 @@
+{
+  "schemaVersion": "kimodo-staging-v1",
+  "projectId": "cEIXddIdtFI",
+  "fps": 24,
+  "durationFrames": 849,
+  "castFallback": {
+    "CHAR_JASON": "/models/polyfork/leo.glb",
+    "CHAR_PROVISEUR": "/models/polyfork/owner.glb",
+    "CHAR_SOEUR": "/models/polyfork/emma.glb",
+    "CHAR_PROFESSEUR": "/models/polyfork/owner.glb",
+    "CHAR_AGENT_SECURITE_1": "/models/polyfork/sarah.glb",
+    "CHAR_AGENT_SECURITE_2": "/models/polyfork/leo.glb"
+  },
+  "narrationSegments": [
+    { "start": 0.0, "end": 4.3, "text": "Ce lycéen clone les badges sécurisés de ses profs jusqu'au dernier avertissement." },
+    { "start": 4.4, "end": 6.9, "text": "« Un seul hack de plus et tu es viré. »" },
+    { "start": 7.04, "end": 10.2, "text": "Des mois plus tard, une batterie explose au labo de robotique." },
+    { "start": 10.25, "end": 14.2, "text": "Toutes les portes coupe-feu s'ouvrent… sauf une : sa petite sœur Maya est prise au piège." },
+    { "start": 14.3, "end": 18.8, "text": "Un prof accourt avec le passe-partout, mais le lecteur mural est grillé." },
+    { "start": 18.9, "end": 23.8, "text": "Sans hésiter, Jason arrache le boîtier mural, branche son téléphone et force le verrou." },
+    { "start": 23.9, "end": 26.1, "text": "Au-dessus, une caméra filme toute la scène." },
+    { "start": 26.15, "end": 30.8, "text": "Le lendemain, devant les agents de sécurité qui visionnent la vidéo, le proviseur les fixe froidement :" },
+    { "start": 30.9, "end": 35.35, "text": "« Supprimez ça. Jason a agi sous mes ordres. »" }
+  ],
+  "proceduralSets": {
+    "ADMIN": [
+      { "size": [7.0, 0.06, 7.0], "position": [0, -0.03, 0], "color": "#5c4033" },
+      { "size": [7.0, 3.4, 0.14], "position": [0, 1.7, -2.2], "color": "#1e293b" },
+      { "size": [0.14, 3.4, 7.0], "position": [-2.6, 1.7, 0], "color": "#334155" },
+      { "size": [1.8, 2.2, 0.35], "position": [1.3, 1.1, -1.95], "color": "#451a03" },
+      { "size": [1.65, 0.05, 0.78], "position": [0, 0.74, -0.32], "color": "#451a03" },
+      { "size": [1.55, 0.72, 0.06], "position": [0, 0.36, 0.02], "color": "#290f02" },
+      { "size": [0.08, 0.72, 0.72], "position": [-0.76, 0.36, -0.32], "color": "#290f02" },
+      { "size": [0.08, 0.72, 0.72], "position": [0.76, 0.36, -0.32], "color": "#290f02" },
+      { "size": [0.54, 0.06, 0.54], "position": [0, 0.43, 1.15], "color": "#1e293b" },
+      { "size": [0.54, 0.55, 0.06], "position": [0, 0.72, 1.40], "color": "#1e293b" }
+    ],
+    "LAB": [
+      { "size": [6.5, 0.06, 6.5], "position": [0, -0.03, 0.8], "color": "#374151" },
+      { "size": [6.5, 3.2, 0.14], "position": [0, 1.6, -1.6], "color": "#1f2937" },
+      { "size": [3.2, 1.2, 0.05], "position": [0, 1.7, -1.5], "color": "#064e3b" },
+      { "size": [1.35, 0.04, 0.68], "position": [0, 0.74, 0.52], "color": "#9ca3af" },
+      { "size": [0.06, 0.72, 0.62], "position": [-0.62, 0.36, 0.52], "color": "#4b5563" },
+      { "size": [0.06, 0.72, 0.62], "position": [0.62, 0.36, 0.52], "color": "#4b5563" }
+    ],
+    "CORRIDOR": [
+      { "size": [3.6, 0.06, 12.0], "position": [0, -0.03, -1.5], "color": "#475569" },
+      { "size": [0.14, 3.2, 12.0], "position": [1.65, 1.6, -1.5], "color": "#64748b" },
+      { "size": [0.38, 1.9, 4.5], "position": [1.42, 0.95, -2.5], "color": "#1d4ed8" },
+      { "size": [0.14, 3.2, 6.2], "position": [-1.10, 1.6, -2.4], "color": "#64748b" },
+      { "size": [0.14, 3.2, 3.5], "position": [-1.10, 1.6, 3.3], "color": "#64748b" },
+      { "size": [0.14, 0.9, 0.85], "position": [-1.10, 2.75, 1.12], "color": "#64748b" },
+      { "size": [0.06, 0.28, 0.20], "position": [-1.03, 1.20, 0.72], "color": "#1e293b" },
+      { "size": [0.16, 0.12, 0.26], "position": [0.85, 2.68, -1.35], "color": "#e2e8f0" }
+    ]
+  },
+  "realDecorWallPlates": [
+    {
+      "setId": "CORRIDOR",
+      "size": [0.05, 1.3, 0.55],
+      "position": [-1.075, 1.2, 0.6],
+      "color": "#d8dee9"
+    }
+  ],
+  "props": [
+    {
+      "id": "PROP_BADGE",
+      "setId": "ADMIN",
+      "kind": "box",
+      "size": [0.09, 0.008, 0.06],
+      "position": [0.08, 0.77, -0.20],
+      "color": "#38bdf8",
+      "emissive": "#0284c7",
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_MONITOR",
+      "setId": "ADMIN",
+      "kind": "slop_monitor",
+      "position": [-0.48, 0.81, -0.34],
+      "rotation": [0, 0.45, 0],
+      "keepInRealDecor": true
+    },
+    {
+      "id": "PROP_SCREEN_GLOW",
+      "setId": "ADMIN",
+      "kind": "box",
+      "size": [0.52, 0.28, 0.01],
+      "position": [-0.47, 1.04, -0.32],
+      "rotation": [0, 0.45, 0],
+      "color": "#38bdf8",
+      "emissive": "#0284c7",
+      "keepInRealDecor": true
+    },
+    {
+      "id": "PROP_KEYBOARD",
+      "setId": "ADMIN",
+      "kind": "slop_keyboard",
+      "position": [-0.52, 0.775, -0.18],
+      "rotation": [0, 0.45, 0],
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_BATTERY",
+      "setId": "LAB",
+      "kind": "box",
+      "size": [0.22, 0.12, 0.16],
+      "position": [0, 0.82, 0.52],
+      "color": "#f59e0b",
+      "emissive": "#d97706",
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_SPARKS",
+      "setId": "LAB",
+      "kind": "sparks",
+      "position": [0, 0.85, 0.52],
+      "count": 18,
+      "keepInRealDecor": true
+    },
+    {
+      "id": "PROP_DOOR",
+      "setId": "CORRIDOR",
+      "kind": "door",
+      "position": [-1.10, 0, 1.52],
+      "color": "#7c2d12",
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_WALL_BOX",
+      "setId": "CORRIDOR",
+      "kind": "box",
+      "size": [0.03, 0.28, 0.20],
+      "position": [-0.99, 1.20, 0.72],
+      "color": "#475569",
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_LED",
+      "setId": "CORRIDOR",
+      "kind": "box",
+      "size": [0.02, 0.04, 0.04],
+      "position": [-1.00, 1.29, 0.72],
+      "color": "#ef4444",
+      "emissive": "#ef4444",
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_ALARM_LIGHT",
+      "setId": "CORRIDOR",
+      "kind": "point_light",
+      "position": [0.0, 2.85, 0.8],
+      "color": "#ff2200",
+      "distance": 8.0,
+      "keepInRealDecor": true
+    },
+    {
+      "id": "PROP_PHONE",
+      "setId": "GLOBAL",
+      "kind": "slop_smartphone",
+      "position": [0, -10, 0],
+      "keepInRealDecor": true,
+      "isSubject": true
+    },
+    {
+      "id": "PROP_KEYS",
+      "setId": "GLOBAL",
+      "kind": "box",
+      "size": [0.08, 0.08, 0.03],
+      "position": [0, -10, 0],
+      "color": "#facc15",
+      "emissive": "#eab308",
+      "keepInRealDecor": true,
+      "isSubject": true
+    }
+  ],
+  "scenes": [
+    {
+      "id": "SCENE_01",
+      "label": "Bureau du Proviseur — Dernier avertissement",
+      "startFrame": 0,
+      "endFrame": 169,
+      "activeSet": "ADMIN",
+      "actors": [
+        {
+          "actorId": "CHAR_PROVISEUR",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": 0, "y": 0, "z": -1.05 }, "yawDegrees": 0 },
+            { "timeSeconds": 4.4, "positionMeters": { "x": 0, "y": 0, "z": -0.96 }, "yawDegrees": 0 },
+            { "timeSeconds": 5.4, "positionMeters": { "x": 0, "y": 0, "z": -0.86 }, "yawDegrees": 0 },
+            { "timeSeconds": 7.05, "positionMeters": { "x": 0, "y": 0, "z": -0.86 }, "yawDegrees": 0 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 4.4,
+              "lookAt": { "point": [0, 1.18, 1.15] },
+              "torsoEulerOffsetRad": [0.06, 0, 0],
+              "speechEnergy": 0.45,
+              "rightHand": {
+                "point": [0.08, 0.80, -0.22],
+                "osc": { "axis": "y", "freq": 7.5, "amp": 0.025, "minZero": true },
+                "weight": 0.95
+              }
+            },
+            {
+              "startTime": 1.2,
+              "endTime": 2.8,
+              "lookAt": { "point": [0.08, 0.77, -0.20] }
+            },
+            {
+              "startTime": 4.4,
+              "endTime": 10.0,
+              "lookAt": { "point": [0, 1.18, 1.15] },
+              "torsoEulerOffsetRad": [0.22, 0, 0],
+              "speechEnergy": 0.9,
+              "rightHand": { "point": [-0.24, 0.79, -0.38], "weight": 0.95 },
+              "leftHand": { "point": [0.24, 0.79, -0.38], "weight": 0.92 }
+            }
+          ]
+        },
+        {
+          "actorId": "CHAR_JASON",
+          "posture": "seated",
+          "seatSurfaceYM": 0.45,
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": 0, "y": 0, "z": 1.15 }, "yawDegrees": 180 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 10.0,
+              "lookAt": {
+                "point": [0, 1.42, -0.92],
+                "pitchOsc": { "startTime": 5.2, "freq": 5.5, "amp": 0.09 }
+              },
+              "leftHand": { "point": [-0.18, 0.68, 0.95], "weight": 0.85 },
+              "rightHand": { "point": [0.18, 0.68, 0.95], "weight": 0.85 }
+            },
+            {
+              "startTime": 1.3,
+              "endTime": 2.7,
+              "lookAt": { "point": [0.08, 0.77, -0.20] }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SCENE_02",
+      "label": "Labo de Robotique — Explosion de la batterie",
+      "startFrame": 169,
+      "endFrame": 246,
+      "activeSet": "LAB",
+      "propAnimations": [
+        { "propId": "PROP_SPARKS", "kind": "sparks_burst", "startTime": 1.33 }
+      ],
+      "actors": [
+        {
+          "actorId": "CHAR_SOEUR",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": 0.0, "y": 0, "z": 0.95 }, "yawDegrees": 180 },
+            { "timeSeconds": 1.33, "positionMeters": { "x": 0.0, "y": 0, "z": 0.95 }, "yawDegrees": 180 },
+            { "timeSeconds": 2.25, "positionMeters": { "x": 0.16, "y": 0, "z": 1.42 }, "yawDegrees": 158 },
+            { "timeSeconds": 3.21, "positionMeters": { "x": 0.26, "y": 0, "z": 1.56 }, "yawDegrees": 112 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 1.33,
+              "lookAt": { "point": [0, 0.82, 0.52] },
+              "torsoEulerOffsetRad": [0.18, 0, 0],
+              "leftHand": { "point": [-0.12, 0.84, 0.56], "weight": 0.95 },
+              "rightHand": { "point": [0.12, 0.84, 0.56], "weight": 0.95 }
+            },
+            {
+              "startTime": 1.33,
+              "endTime": 10.0,
+              "lookAt": { "point": [-0.9, 1.25, 1.55] },
+              "torsoEulerOffsetRad": [-0.14, 0, 0],
+              "leftHand": { "actorOffset": [-0.12, 1.34, -0.18], "weight": 0.95 },
+              "rightHand": { "actorOffset": [0.12, 1.36, -0.16], "weight": 0.95 }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SCENE_03",
+      "label": "Couloir en feu & Sauvetage par hack",
+      "startFrame": 246,
+      "endFrame": 627,
+      "activeSet": "CORRIDOR",
+      "propAnimations": [
+        {
+          "propId": "PROP_ALARM_LIGHT",
+          "kind": "pulse_light",
+          "baseIntensity": 1.8,
+          "ampIntensity": 1.4,
+          "freqRadPerSec": 14.0
+        },
+        {
+          "propId": "PROP_DOOR",
+          "kind": "door_hinge",
+          "startTime": 13.21,
+          "endTime": 14.35,
+          "targetYawRad": -1.32
+        },
+        {
+          "propId": "PROP_WALL_BOX",
+          "kind": "fall_drop",
+          "startTime": 9.4,
+          "duration": 0.55,
+          "restPosition": [-0.99, 1.20, 0.72],
+          "dropStartPosition": [-0.88, 1.20, 0.72],
+          "dropDelta": [0.15, -1.16, 0.0],
+          "dropRotation": [1.4, 0, 1.57]
+        },
+        {
+          "propId": "PROP_LED",
+          "kind": "color_switch",
+          "switchTime": 12.2,
+          "beforeColor": "#ef4444",
+          "beforeEmissive": "#ef4444",
+          "afterColor": "#22c55e",
+          "afterEmissive": "#22c55e"
+        }
+      ],
+      "actors": [
+        {
+          "actorId": "CHAR_JASON",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": -0.20, "y": 0, "z": -1.80 }, "yawDegrees": 165 },
+            { "timeSeconds": 1.9, "positionMeters": { "x": -0.65, "y": 0, "z": 0.20 }, "yawDegrees": 140 },
+            { "timeSeconds": 3.1, "positionMeters": { "x": -0.78, "y": 0, "z": 0.98 }, "yawDegrees": -90 },
+            { "timeSeconds": 5.04, "positionMeters": { "x": -0.78, "y": 0, "z": 0.98 }, "yawDegrees": -90 },
+            { "timeSeconds": 6.4, "positionMeters": { "x": -0.76, "y": 0, "z": 0.95 }, "yawDegrees": -155 },
+            { "timeSeconds": 8.5, "positionMeters": { "x": -0.68, "y": 0, "z": 0.74 }, "yawDegrees": -90 },
+            { "timeSeconds": 13.21, "positionMeters": { "x": -0.68, "y": 0, "z": 0.74 }, "yawDegrees": -90 },
+            { "timeSeconds": 14.5, "positionMeters": { "x": -0.58, "y": 0, "z": 0.68 }, "yawDegrees": -65 },
+            { "timeSeconds": 15.88, "positionMeters": { "x": -0.58, "y": 0, "z": 0.68 }, "yawDegrees": -35 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 3.0,
+              "lookAt": { "point": [-1.28, 1.28, 1.12] }
+            },
+            {
+              "startTime": 3.0,
+              "endTime": 5.04,
+              "lookAt": { "point": [-1.28, 1.28, 1.12] },
+              "rightHand": {
+                "point": [-0.98, 1.05, 0.82],
+                "osc": { "axis": "x", "freq": 16.0, "amp": 0.03 },
+                "weight": 0.95
+              },
+              "leftHand": { "point": [-0.98, 1.22, 1.08], "weight": 0.95 }
+            },
+            {
+              "startTime": 5.04,
+              "endTime": 7.3,
+              "lookAt": { "point": [0.2, 1.35, -3.2] }
+            },
+            {
+              "startTime": 7.3,
+              "endTime": 8.5,
+              "lookAt": { "point": [-1.03, 1.20, 0.72] }
+            },
+            {
+              "startTime": 8.5,
+              "endTime": 9.3,
+              "lookAt": { "point": [-1.03, 1.20, 0.72] },
+              "leftHand": { "point": [-0.96, 1.22, 0.80], "weight": 0.95 },
+              "rightHand": { "point": [-0.96, 1.22, 0.64], "weight": 0.95 }
+            },
+            {
+              "startTime": 9.3,
+              "endTime": 10.6,
+              "lookAt": { "point": [-1.03, 1.20, 0.72] },
+              "leftHand": { "point": [-0.82, 1.22, 0.80], "weight": 0.95 },
+              "rightHand": { "point": [-0.82, 1.22, 0.64], "weight": 0.95 }
+            },
+            {
+              "startTime": 10.6,
+              "endTime": 13.21,
+              "lookAt": { "point": [-0.95, 1.16, 0.72] },
+              "leftHand": { "point": [-0.98, 1.18, 0.74], "weight": 0.95 },
+              "rightHand": { "point": [-0.88, 1.14, 0.68], "weight": 0.95 },
+              "propTransforms": [
+                {
+                  "propId": "PROP_PHONE",
+                  "visible": true,
+                  "position": [-0.90, 1.16, 0.70],
+                  "rotation": [-0.4, 1.5707963, 0]
+                }
+              ]
+            },
+            {
+              "startTime": 13.21,
+              "endTime": 14.1,
+              "lookAt": { "point": [-1.28, 1.28, 1.12] },
+              "rightHand": { "point": [-0.78, 1.05, 0.88], "weight": 0.95 }
+            },
+            {
+              "startTime": 14.1,
+              "endTime": 20.0,
+              "lookAt": { "point": [0.85, 2.68, -1.35] },
+              "rightHand": { "point": [-0.78, 1.05, 0.88], "weight": 0.95 }
+            }
+          ]
+        },
+        {
+          "actorId": "CHAR_SOEUR",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": -1.48, "y": 0, "z": 1.15 }, "yawDegrees": 90 },
+            { "timeSeconds": 2.0, "positionMeters": { "x": -1.32, "y": 0, "z": 1.12 }, "yawDegrees": 90 },
+            { "timeSeconds": 13.21, "positionMeters": { "x": -1.28, "y": 0, "z": 1.12 }, "yawDegrees": 90 },
+            { "timeSeconds": 14.8, "positionMeters": { "x": -0.45, "y": 0, "z": 1.18 }, "yawDegrees": 75 },
+            { "timeSeconds": 15.88, "positionMeters": { "x": -0.35, "y": 0, "z": 1.18 }, "yawDegrees": 45 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 13.21,
+              "lookAt": { "actorId": "CHAR_JASON", "offset": [0, 1.35, 0] },
+              "leftHand": {
+                "point": [-1.14, 1.32, 1.22],
+                "osc": { "axis": "x", "freq": 12.0, "amp": 0.03 },
+                "weight": 0.9
+              },
+              "rightHand": {
+                "point": [-1.14, 1.34, 1.02],
+                "osc": { "axis": "x", "freq": 12.0, "amp": -0.03 },
+                "weight": 0.9
+              }
+            },
+            {
+              "startTime": 13.21,
+              "endTime": 20.0,
+              "lookAt": { "actorId": "CHAR_JASON", "offset": [0, 1.35, 0] }
+            }
+          ]
+        },
+        {
+          "actorId": "CHAR_PROFESSEUR",
+          "visibleFromTime": 5.04,
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 5.04, "positionMeters": { "x": 0.35, "y": 0, "z": -5.5 }, "yawDegrees": 0 },
+            { "timeSeconds": 8.71, "positionMeters": { "x": 0.18, "y": 0, "z": -1.9 }, "yawDegrees": 10 },
+            { "timeSeconds": 13.21, "positionMeters": { "x": 0.12, "y": 0, "z": -0.95 }, "yawDegrees": -25 },
+            { "timeSeconds": 14.8, "positionMeters": { "x": 0.08, "y": 0, "z": -0.35 }, "yawDegrees": -45 },
+            { "timeSeconds": 15.88, "positionMeters": { "x": 0.08, "y": 0, "z": -0.35 }, "yawDegrees": -50 }
+          ],
+          "phases": [
+            {
+              "startTime": 5.04,
+              "endTime": 20.0,
+              "lookAt": { "actorId": "CHAR_JASON", "offset": [0, 1.35, 0] },
+              "rightHand": { "actorOffset": [-0.18, 1.26, 0.28], "weight": 0.9 },
+              "propTransforms": [
+                {
+                  "propId": "PROP_KEYS",
+                  "visible": true,
+                  "actorOffset": [-0.18, 1.26, 0.28]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SCENE_04",
+      "label": "Visionnage Sécurité & Ordre du Proviseur",
+      "startFrame": 627,
+      "endFrame": 849,
+      "activeSet": "ADMIN",
+      "hiddenProps": ["PROP_BADGE"],
+      "propAnimations": [
+        {
+          "propId": "PROP_SCREEN_GLOW",
+          "kind": "color_switch",
+          "switchTime": 7.2,
+          "beforeColor": "#38bdf8",
+          "beforeEmissive": "#0284c7",
+          "afterColor": "#22c55e",
+          "afterEmissive": "#16a34a"
+        }
+      ],
+      "actors": [
+        {
+          "actorId": "CHAR_PROVISEUR",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": 0.0, "y": 0, "z": -0.88 }, "yawDegrees": -15 },
+            { "timeSeconds": 2.8, "positionMeters": { "x": -0.08, "y": 0, "z": -0.84 }, "yawDegrees": -32 },
+            { "timeSeconds": 5.3, "positionMeters": { "x": -0.22, "y": 0, "z": -0.78 }, "yawDegrees": -48 },
+            { "timeSeconds": 9.25, "positionMeters": { "x": -0.22, "y": 0, "z": -0.78 }, "yawDegrees": -48 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 2.2,
+              "lookAt": { "point": [-0.48, 1.04, -0.34] }
+            },
+            {
+              "startTime": 2.2,
+              "endTime": 5.2,
+              "lookAt": { "point": [-0.68, 1.38, -0.35] }
+            },
+            {
+              "startTime": 5.2,
+              "endTime": 7.1,
+              "lookAt": { "point": [-0.68, 1.38, -0.35] },
+              "rightHand": { "point": [-0.42, 1.12, -0.42], "weight": 0.95 },
+              "speechEnergy": 0.95
+            },
+            {
+              "startTime": 7.1,
+              "endTime": 12.0,
+              "lookAt": { "point": [-0.68, 1.38, -0.35] },
+              "rightHand": { "point": [-0.26, 0.78, -0.42], "weight": 0.95 },
+              "speechEnergy": 0.95
+            }
+          ]
+        },
+        {
+          "actorId": "CHAR_AGENT_SECURITE_1",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": -0.68, "y": 0, "z": 0.22 }, "yawDegrees": 165 },
+            { "timeSeconds": 5.4, "positionMeters": { "x": -0.68, "y": 0, "z": 0.22 }, "yawDegrees": 155 },
+            { "timeSeconds": 7.2, "positionMeters": { "x": -0.58, "y": 0, "z": 0.14 }, "yawDegrees": 160 },
+            { "timeSeconds": 9.25, "positionMeters": { "x": -0.58, "y": 0, "z": 0.14 }, "yawDegrees": 160 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 3.0,
+              "lookAt": { "point": [-0.48, 1.04, -0.34] },
+              "torsoEulerOffsetRad": [0.14, 0, 0],
+              "rightHand": { "point": [-0.48, 0.92, -0.10], "weight": 0.92 }
+            },
+            {
+              "startTime": 3.0,
+              "endTime": 3.2,
+              "lookAt": { "point": [-0.48, 1.04, -0.34] },
+              "rightHand": { "point": [-0.48, 0.92, -0.10], "weight": 0.92 }
+            },
+            {
+              "startTime": 3.2,
+              "endTime": 5.4,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] },
+              "rightHand": { "point": [-0.48, 0.92, -0.10], "weight": 0.92 }
+            },
+            {
+              "startTime": 5.4,
+              "endTime": 6.4,
+              "lookAt": { "point": [-0.92, 1.38, 0.05] },
+              "rightHand": { "point": [-0.48, 0.92, -0.10], "weight": 0.92 }
+            },
+            {
+              "startTime": 6.4,
+              "endTime": 6.5,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] },
+              "rightHand": { "point": [-0.50, 0.80, -0.18], "weight": 0.92 }
+            },
+            {
+              "startTime": 6.5,
+              "endTime": 8.0,
+              "lookAt": { "point": [-0.52, 0.78, -0.18] },
+              "torsoEulerOffsetRad": [0.14, 0, 0],
+              "rightHand": { "point": [-0.50, 0.80, -0.18], "weight": 0.92 }
+            },
+            {
+              "startTime": 8.0,
+              "endTime": 12.0,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] },
+              "rightHand": { "point": [-0.50, 0.80, -0.18], "weight": 0.92 }
+            }
+          ]
+        },
+        {
+          "actorId": "CHAR_AGENT_SECURITE_2",
+          "posture": "standing",
+          "waypoints": [
+            { "timeSeconds": 0.0, "positionMeters": { "x": -0.98, "y": 0, "z": 0.05 }, "yawDegrees": 135 }
+          ],
+          "phases": [
+            {
+              "startTime": 0.0,
+              "endTime": 3.2,
+              "lookAt": { "point": [-0.48, 1.04, -0.34] }
+            },
+            {
+              "startTime": 3.2,
+              "endTime": 5.4,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] }
+            },
+            {
+              "startTime": 5.4,
+              "endTime": 6.4,
+              "lookAt": { "actorId": "CHAR_AGENT_SECURITE_1", "offset": [0, 1.38, 0] }
+            },
+            {
+              "startTime": 6.4,
+              "endTime": 6.8,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] }
+            },
+            {
+              "startTime": 6.8,
+              "endTime": 12.0,
+              "lookAt": { "actorId": "CHAR_PROVISEUR", "offset": [0, 1.42, 0] },
+              "torsoEulerOffsetRad": [0.09, 0, 0]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

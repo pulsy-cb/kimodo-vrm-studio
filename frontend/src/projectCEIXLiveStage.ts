@@ -1,76 +1,43 @@
 /**
- * Interactive 3D WebGL Stage for Project `cEIXddIdtFI` ("He Hacked His School One Last Time")
+ * Interactive 3D WebGL Stage for any Short Project (`?project=<projectId>`, default `cEIXddIdtFI`)
  * directly inside the Kimodo VRM Studio browser viewport.
  *
- * Allows the user to:
- * - Watch all 4 scenes, 6 Polyfork characters, props, and 26 fast-paced camera cuts live in 3D WebGL.
- * - Toggle at any time between **🎥 Caméra Réalisateur (26 Cuts Auto)** and **🕹️ Caméra Libre 3D (OrbitControls avec la souris)**.
- * - Jump directly to Scene 1 (Bureau), Scene 2 (Labo), Scene 3 (Couloir en feu), or Scene 4 (Sécurité) or scrub any frame `0..848`.
+ * Driven 100% by declarative JSON files:
+ * - `/stagings/<projectId>.json` (sets, story props, VFX animations, actor trajectories, gaze, hand IK & Kimodo interactions)
+ * - `/shotlists/<projectId>.json` (fast-paced camera cuts, subject-relative `frame` specs, and real exported city decor `.glb`)
+ * - `/casts/<projectId>.json` (resolved Polyfork `.glb` characters per story role)
  */
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { InteractionSession } from "./interactionApi";
-import { createSlopSmartphoneProp } from "./slopStudioAdapter";
+import type { ShortCutDefinition } from "./studioShortDirector";
 import {
-  evaluateFluidShortCharacterPose,
-  evaluateShortCameraCut,
-  sampleFluidTrajectory,
-  type ShortCutDefinition,
-} from "./studioShortDirector";
+  buildStagingRuntime,
+  evaluateStagingFrame,
+  type StagingDecorStageSpec,
+  type StagingDocument,
+  type StagingLoadedActor,
+  type StagingRuntime,
+} from "./studioShortStaging";
 
-/** Shot list = data (`/shotlists/<project>.json`), shared with the video renderer (`scripts/render_project_*`). */
 export const CEIX_SHOTLIST_URL = "/shotlists/cEIXddIdtFI.json";
-
-const NARRATION_SEGMENTS = [
-  { start: 0.0, end: 4.3, text: "Ce lycéen clone les badges sécurisés de ses profs jusqu'au dernier avertissement." },
-  { start: 4.4, end: 6.9, text: "« Un seul hack de plus et tu es viré. »" },
-  { start: 7.04, end: 10.2, text: "Des mois plus tard, une batterie explose au labo de robotique." },
-  { start: 10.25, end: 14.2, text: "Toutes les portes coupe-feu s'ouvrent… sauf une : sa petite sœur Maya est prise au piège." },
-  { start: 14.3, end: 18.8, text: "Un prof accourt avec le passe-partout, mais le lecteur mural est grillé." },
-  { start: 18.9, end: 23.8, text: "Sans hésiter, Jason arrache le boîtier mural, branche son téléphone et force le verrou." },
-  { start: 23.9, end: 26.1, text: "Au-dessus, une caméra filme toute la scène." },
-  { start: 26.15, end: 30.8, text: "Le lendemain, devant les agents de sécurité qui visionnent la vidéo, le proviseur les fixe froidement :" },
-  { start: 30.9, end: 35.35, text: "« Supprimez ça. Jason a agi sous mes ordres. »" },
-];
-
-interface LoadedCastActor {
-  root: THREE.Group;
-  session: InteractionSession;
-}
 
 export class ProjectCEIXLiveStage {
   public readonly root = new THREE.Group();
   public autoDirectorCamera = true;
+  public projectId = "cEIXddIdtFI";
+
   private isLoaded = false;
   private isLoading = false;
   private cuts: ShortCutDefinition[] = [];
-
-  private jason!: LoadedCastActor;
-  private proviseur!: LoadedCastActor;
-  private maya!: LoadedCastActor;
-  private professeur!: LoadedCastActor;
-  private agentMiller!: LoadedCastActor;
-  private agentDavis!: LoadedCastActor;
-
-  private readonly setAdmin = new THREE.Group();
-  private readonly setLab = new THREE.Group();
-  private readonly setCorridor = new THREE.Group();
-
-  private adminScreenGlow!: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
-  private propBadge!: THREE.Mesh;
-  private propBattery!: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
-  private sparkGroup = new THREE.Group();
-  private doorGroup = new THREE.Group();
-  private readerLed!: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
-  private wallBoxCover!: THREE.Mesh;
-  private alarmLight!: THREE.PointLight;
-  private jasonPhone = createSlopSmartphoneProp();
-  private teacherKeys!: THREE.Mesh;
+  private stagingDoc: StagingDocument | null = null;
+  private runtime: StagingRuntime | null = null;
 
   private hudBar: HTMLDivElement | null = null;
+  private hudTitleBadge: HTMLSpanElement | null = null;
   private hudCutText: HTMLSpanElement | null = null;
-  private hudCamBtn: HTMLButtonElement | null = null;
+  private hudSceneButtons: HTMLDivElement | null = null;
   private subtitleOverlay: HTMLDivElement | null = null;
   private onSeekFrame: ((frame: number) => void) | null = null;
 
@@ -78,21 +45,39 @@ export class ProjectCEIXLiveStage {
     parentGroup: THREE.Group,
     private readonly onReady: () => void,
   ) {
-    this.root.name = "ProjectCEIXLiveStage";
+    this.root.name = "ProjectLiveStage";
     this.root.visible = false;
     parentGroup.add(this.root);
-    this.buildSetsAndProps();
-    fetch(CEIX_SHOTLIST_URL)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`shot list HTTP ${r.status}`))))
-      .then((d) => {
-        this.cuts = d.cuts as ShortCutDefinition[];
-        this.onReady();
-      })
-      .catch((e) => console.error("cEIXddIdtFI shot list not available:", e));
+
+    const urlProject =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("project") : null;
+    if (urlProject) {
+      this.projectId = urlProject;
+    }
+  }
+
+  public setProjectId(projectId: string): void {
+    if (this.projectId === projectId && (this.isLoaded || this.isLoading)) return;
+    this.projectId = projectId;
+    this.isLoaded = false;
+    this.isLoading = false;
+    this.cuts = [];
+    this.stagingDoc = null;
+    if (this.runtime) {
+      this.root.remove(this.runtime.root);
+      this.runtime = null;
+    }
+    if (this.hudTitleBadge) {
+      this.hudTitleBadge.textContent = `PROJET API ${this.projectId} (3D LIVE)`;
+    }
   }
 
   public setSeekCallback(cb: (frame: number) => void): void {
     this.onSeekFrame = cb;
+  }
+
+  public getDurationFrames(): number {
+    return this.stagingDoc?.durationFrames ?? 849;
   }
 
   public hide(): void {
@@ -114,7 +99,8 @@ export class ProjectCEIXLiveStage {
     leftInfo.style.cssText = "display:flex;align-items:center;gap:10px;";
     const titleBadge = document.createElement("span");
     titleBadge.style.cssText = "background:#0284c7;color:#fff;padding:3px 8px;border-radius:6px;font-weight:800;";
-    titleBadge.textContent = "PROJET API cEIXddIdtFI (3D LIVE)";
+    titleBadge.textContent = `PROJET API ${this.projectId} (3D LIVE)`;
+    this.hudTitleBadge = titleBadge;
     const cutSpan = document.createElement("span");
     cutSpan.style.color = "#bae6fd";
     this.hudCutText = cutSpan;
@@ -128,8 +114,8 @@ export class ProjectCEIXLiveStage {
       "padding:5px 10px;border-radius:6px;border:1px solid #38bdf8;background:#0369a1;color:#fff;font:700 11px system-ui,sans-serif;cursor:pointer;";
     const updateCamBtnText = () => {
       camBtn.textContent = this.autoDirectorCamera
-        ? "🎥 Caméra Réalisateur (26 Cuts Auto) — Cliquer pour Caméra Libre 3D"
-        : "🕹️ Caméra Libre 3D (Souris Orbit) — Cliquer pour 26 Cuts Auto";
+        ? "🎥 Caméra Réalisateur (Cuts Auto) — Cliquer pour Caméra Libre 3D"
+        : "🕹️ Caméra Libre 3D (Souris Orbit) — Cliquer pour Cuts Auto";
       camBtn.style.background = this.autoDirectorCamera ? "#0369a1" : "#15803d";
     };
     updateCamBtnText();
@@ -138,25 +124,12 @@ export class ProjectCEIXLiveStage {
       updateCamBtnText();
       this.onReady();
     });
-    this.hudCamBtn = camBtn;
     controlsDiv.appendChild(camBtn);
 
-    const scenes: Array<{ label: string; frame: number }> = [
-      { label: "Scène 1 · Bureau (0s)", frame: 5 },
-      { label: "Scène 2 · Explosion Labo (7s)", frame: 172 },
-      { label: "Scène 3 · Couloir & Hack (10.2s)", frame: 250 },
-      { label: "Scène 4 · Sécurité (26.1s)", frame: 632 },
-    ];
-    for (const sc of scenes) {
-      const btn = document.createElement("button");
-      btn.textContent = sc.label;
-      btn.style.cssText =
-        "padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.4);background:rgba(30,41,59,0.9);color:#e2e8f0;font:600 11px system-ui,sans-serif;cursor:pointer;";
-      btn.addEventListener("click", () => {
-        if (this.onSeekFrame) this.onSeekFrame(sc.frame);
-      });
-      controlsDiv.appendChild(btn);
-    }
+    const sceneBtns = document.createElement("div");
+    sceneBtns.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+    this.hudSceneButtons = sceneBtns;
+    controlsDiv.appendChild(sceneBtns);
 
     bar.append(leftInfo, controlsDiv);
     viewport.appendChild(bar);
@@ -170,111 +143,32 @@ export class ProjectCEIXLiveStage {
     this.subtitleOverlay = sub;
   }
 
-  private buildSetsAndProps(): void {
-    const addBox = (
-      parent: THREE.Object3D,
-      size: [number, number, number],
-      pos: [number, number, number],
-      color: number,
-      emissive = 0,
-      opacity = 1.0,
-    ) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(...size),
-        new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.72,
-          emissive,
-          emissiveIntensity: emissive ? 0.85 : 0,
-          transparent: opacity < 1.0,
-          opacity,
-        }),
-      );
-      m.position.fromArray(pos);
-      parent.add(m);
-      return m;
-    };
-
-    // Set 1 & 4: Bureau du Proviseur
-    addBox(this.setAdmin, [7.0, 0.06, 7.0], [0, -0.03, 0], 0x5c4033);
-    addBox(this.setAdmin, [7.0, 3.4, 0.14], [0, 1.7, -2.2], 0x1e293b);
-    addBox(this.setAdmin, [0.14, 3.4, 7.0], [-2.6, 1.7, 0], 0x334155);
-    addBox(this.setAdmin, [1.8, 2.2, 0.35], [1.3, 1.1, -1.95], 0x451a03);
-    addBox(this.setAdmin, [1.65, 0.05, 0.78], [0, 0.74, -0.32], 0x451a03);
-    addBox(this.setAdmin, [1.55, 0.72, 0.06], [0, 0.36, 0.02], 0x290f02);
-    addBox(this.setAdmin, [0.08, 0.72, 0.72], [-0.76, 0.36, -0.32], 0x290f02);
-    addBox(this.setAdmin, [0.08, 0.72, 0.72], [0.76, 0.36, -0.32], 0x290f02);
-    addBox(this.setAdmin, [0.54, 0.06, 0.54], [0, 0.43, 1.15], 0x1e293b);
-    addBox(this.setAdmin, [0.54, 0.55, 0.06], [0, 0.72, 1.40], 0x1e293b);
-
-    addBox(this.setAdmin, [0.58, 0.36, 0.03], [-0.48, 1.04, -0.34], 0x0f172a);
-    this.adminScreenGlow = addBox(this.setAdmin, [0.54, 0.32, 0.01], [-0.48, 1.04, -0.32], 0x38bdf8, 0x0284c7);
-    addBox(this.setAdmin, [0.08, 0.14, 0.08], [-0.48, 0.82, -0.34], 0x1e293b);
-    addBox(this.setAdmin, [0.36, 0.015, 0.14], [-0.48, 0.77, -0.18], 0x334155);
-    this.propBadge = addBox(this.setAdmin, [0.086, 0.008, 0.054], [0.08, 0.77, -0.20], 0x38bdf8, 0x0284c7);
-    this.root.add(this.setAdmin);
-
-    // Set 2: Labo de Robotique
-    addBox(this.setLab, [7.0, 0.06, 7.0], [0, -0.03, 0], 0x334155);
-    addBox(this.setLab, [7.0, 3.4, 0.14], [0, 1.7, 2.2], 0x0f172a);
-    addBox(this.setLab, [0.14, 3.4, 7.0], [-2.5, 1.7, 0], 0x1e293b);
-    addBox(this.setLab, [1.5, 0.05, 0.72], [0, 0.74, 0.56], 0xe2e8f0);
-    addBox(this.setLab, [1.4, 0.72, 0.65], [0, 0.36, 0.56], 0x475569);
-    addBox(this.setLab, [0.28, 0.12, 0.24], [-0.18, 0.82, 0.56], 0x64748b);
-    this.propBattery = addBox(this.setLab, [0.14, 0.08, 0.10], [0.05, 0.80, 0.56], 0xf59e0b, 0xd97706);
-
-    for (let i = 0; i < 18; i++) {
-      const s = new THREE.Mesh(
-        new THREE.SphereGeometry(0.018, 8, 8),
-        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0xf97316 }),
-      );
-      this.sparkGroup.add(s);
-    }
-    this.sparkGroup.position.set(0.05, 0.84, 0.56);
-    this.sparkGroup.visible = false;
-    this.setLab.add(this.sparkGroup);
-    this.root.add(this.setLab);
-
-    // Set 3: Couloir du Lycée
-    addBox(this.setCorridor, [5.0, 0.06, 9.0], [0, -0.03, 0.5], 0x475569);
-    addBox(this.setCorridor, [0.16, 3.4, 9.0], [1.45, 1.7, 0.5], 0x1e293b);
-    addBox(this.setCorridor, [0.16, 3.4, 3.2], [-1.10, 1.7, -1.6], 0x334155);
-    addBox(this.setCorridor, [0.16, 3.4, 3.2], [-1.10, 1.7, 3.2], 0x334155);
-    addBox(this.setCorridor, [0.16, 1.1, 1.6], [-1.10, 2.85, 0.8], 0x334155);
-    addBox(this.setCorridor, [0.45, 2.0, 1.8], [1.18, 1.0, 0.2], 0x1d4ed8);
-
-    this.doorGroup.position.set(-1.08, 0, 1.50);
-    addBox(this.doorGroup, [0.08, 2.25, 0.92], [0, 1.125, -0.46], 0x7f1d1d);
-    addBox(this.doorGroup, [0.02, 0.65, 0.42], [0, 1.48, -0.46], 0x93c5fd, 0x1e3a8a, 0.42);
-    addBox(this.doorGroup, [0.08, 0.03, 0.14], [0.06, 1.04, -0.14], 0xe2e8f0);
-    this.setCorridor.add(this.doorGroup);
-
-    addBox(this.setCorridor, [0.05, 0.16, 0.11], [-1.02, 1.18, 0.72], 0x0f172a);
-    this.readerLed = addBox(this.setCorridor, [0.02, 0.035, 0.035], [-0.99, 1.22, 0.72], 0xef4444, 0xdc2626);
-    this.wallBoxCover = addBox(this.setCorridor, [0.04, 0.14, 0.10], [-0.98, 1.16, 0.72], 0x64748b);
-    addBox(this.setCorridor, [0.14, 0.10, 0.22], [0.82, 2.58, -1.20], 0xe2e8f0);
-
-    this.alarmLight = new THREE.PointLight(0xef4444, 0, 7.5);
-    this.alarmLight.position.set(0, 2.75, 0.85);
-    this.setCorridor.add(this.alarmLight);
-
-    this.root.add(this.setCorridor);
-    this.root.add(this.jasonPhone);
-
-    this.teacherKeys = new THREE.Mesh(
-      new THREE.BoxGeometry(0.07, 0.09, 0.015),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.5 }),
-    );
-    this.root.add(this.teacherKeys);
+  private populateSceneButtons(doc: StagingDocument): void {
+    if (!this.hudSceneButtons) return;
+    this.hudSceneButtons.innerHTML = "";
+    const fps = doc.fps ?? 24;
+    doc.scenes.forEach((sc, idx) => {
+      const btn = document.createElement("button");
+      const startSec = (sc.startFrame / fps).toFixed(1);
+      btn.textContent = sc.label ? `Scène ${idx + 1} (${startSec}s)` : `${sc.id} (${startSec}s)`;
+      btn.style.cssText =
+        "padding:4px 8px;border-radius:6px;border:1px solid rgba(148,163,184,0.4);background:rgba(30,41,59,0.9);color:#e2e8f0;font:600 11px system-ui,sans-serif;cursor:pointer;";
+      btn.addEventListener("click", () => {
+        if (this.onSeekFrame) this.onSeekFrame(sc.startFrame + 3);
+      });
+      this.hudSceneButtons!.appendChild(btn);
+    });
   }
 
-  private ensureActorsLoaded(): boolean {
+  private ensureProjectLoaded(): boolean {
     if (this.isLoaded) return true;
     if (this.isLoading) return false;
     this.isLoading = true;
 
+    const pid = this.projectId;
     const loader = new GLTFLoader();
-    const loadPoly = async (url: string, scale = 1): Promise<LoadedCastActor> => {
+
+    const loadPolyActor = async (url: string, scale = 1): Promise<StagingLoadedActor> => {
       const gltf = await loader.loadAsync(url);
       gltf.scene.traverse((o) => {
         if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
@@ -287,52 +181,63 @@ export class ProjectCEIXLiveStage {
       };
     };
 
-    // Cast resolved by `scripts/polyfork_assets.mjs cast cEIXddIdtFI` (one real Polyfork character per story character).
-    // Falls back to the 4 historical models if the cast file has not been generated yet.
-    const FALLBACK: Record<string, string> = {
-      CHAR_JASON: "/models/polyfork/leo.glb",
-      CHAR_PROVISEUR: "/models/polyfork/owner.glb",
-      CHAR_SOEUR: "/models/polyfork/emma.glb",
-      CHAR_PROFESSEUR: "/models/polyfork/owner.glb",
-      CHAR_AGENT_SECURITE_1: "/models/polyfork/sarah.glb",
-      CHAR_AGENT_SECURITE_2: "/models/polyfork/leo.glb",
-    };
-    const castPromise: Promise<Record<string, { glb: string; scale: number }>> = fetch("/casts/cEIXddIdtFI.json")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`cast HTTP ${r.status}`))))
-      .then((c) => c.characters as Record<string, { glb: string; scale: number }>)
-      .catch((e) => {
-        console.warn("cEIXddIdtFI cast not available, using fallback models:", e);
-        return {};
-      });
+    Promise.all([
+      fetch(`/shotlists/${pid}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`shotlist HTTP ${r.status}`)))),
+      fetch(`/stagings/${pid}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`staging HTTP ${r.status}`)))),
+      fetch(`/casts/${pid}.json`)
+        .then((r) => (r.ok ? r.json() : { characters: {} }))
+        .catch(() => ({ characters: {} })),
+    ])
+      .then(async ([shotDoc, stagingDoc, castDoc]) => {
+        this.cuts = shotDoc.cuts as ShortCutDefinition[];
+        this.stagingDoc = stagingDoc as StagingDocument;
+        this.populateSceneButtons(this.stagingDoc);
 
-    castPromise
-      .then((cast) => {
-        const load = (charId: string) => {
-          const entry = cast[charId];
-          return loadPoly(entry?.glb ?? FALLBACK[charId], entry?.scale ?? 1);
-        };
-        return Promise.all([
-          load("CHAR_JASON"),
-          load("CHAR_PROVISEUR"),
-          load("CHAR_SOEUR"),
-          load("CHAR_PROFESSEUR"),
-          load("CHAR_AGENT_SECURITE_1"),
-          load("CHAR_AGENT_SECURITE_2"),
-        ]);
-      })
-      .then(([jason, proviseur, maya, professeur, agentMiller, agentDavis]) => {
-        this.jason = jason;
-        this.proviseur = proviseur;
-        this.maya = maya;
-        this.professeur = professeur;
-        this.agentMiller = agentMiller;
-        this.agentDavis = agentDavis;
+        // Collect all unique actorIds referenced across scenes
+        const actorIds = new Set<string>();
+        for (const sc of this.stagingDoc.scenes) {
+          for (const tr of sc.actors) actorIds.add(tr.actorId);
+        }
+
+        const castMap = (castDoc?.characters ?? {}) as Record<string, { glb: string; scale?: number }>;
+        const fallbackMap = this.stagingDoc.castFallback ?? {};
+
+        const loadedActors: Record<string, StagingLoadedActor> = {};
+        await Promise.all(
+          [...actorIds].map(async (actorId) => {
+            const entry = castMap[actorId];
+            const glbUrl = entry?.glb ?? fallbackMap[actorId] ?? "/models/polyfork/leo.glb";
+            const scale = entry?.scale ?? 1;
+            loadedActors[actorId] = await loadPolyActor(glbUrl, scale);
+          }),
+        );
+
+        let decorScene: THREE.Object3D | null = null;
+        let decorStages: Record<string, StagingDecorStageSpec> | null = null;
+        if (shotDoc.decor?.glb && shotDoc.decor?.stages) {
+          try {
+            const decorGltf = await loader.loadAsync(shotDoc.decor.glb);
+            decorScene = decorGltf.scene;
+            decorStages = shotDoc.decor.stages as Record<string, StagingDecorStageSpec>;
+          } catch (err) {
+            console.warn(`Failed to load real decor ${shotDoc.decor.glb}, falling back to procedural sets:`, err);
+          }
+        }
+
+        this.runtime = buildStagingRuntime({
+          doc: this.stagingDoc,
+          parentGroup: this.root,
+          actors: loadedActors,
+          decorLoadedScene: decorScene,
+          decorStages,
+        });
+
         this.isLoaded = true;
         this.isLoading = false;
         this.onReady();
       })
       .catch((err) => {
-        console.error("Failed to load cEIXddIdtFI Polyfork cast:", err);
+        console.error(`Failed to load project ${pid} live stage:`, err);
         this.isLoading = false;
       });
 
@@ -340,7 +245,7 @@ export class ProjectCEIXLiveStage {
   }
 
   public evaluateFrame(
-    frame849: number,
+    frameIdx: number,
     camera?: THREE.PerspectiveCamera,
     orbitTarget?: THREE.Vector3,
   ): {
@@ -353,432 +258,45 @@ export class ProjectCEIXLiveStage {
     if (this.hudBar) this.hudBar.style.display = "flex";
     if (this.subtitleOverlay) this.subtitleOverlay.style.display = "block";
 
-    const f = THREE.MathUtils.clamp(Math.round(frame849), 0, 848);
-    const tGlobal = f / 24;
-    if (!this.cuts.length) {
-      return { summary: "Chargement du plan de tournage (shot list)...", cutLabel: "", allNatural: true };
+    if (!this.ensureProjectLoaded() || !this.runtime || !this.stagingDoc) {
+      return {
+        summary: `Chargement du projet ${this.projectId} (décors, acteurs Polyfork, staging JSON)...`,
+        cutLabel: "",
+        allNatural: true,
+      };
     }
-    const camEval = evaluateShortCameraCut(this.cuts, f, 24);
 
-    if (camera && this.autoDirectorCamera) {
-      camera.position.fromArray(camEval.position);
-      camera.up.set(Math.sin(camEval.rollRad), Math.cos(camEval.rollRad), 0);
-      camera.lookAt(...camEval.target);
-      camera.fov = camEval.fovDeg;
-      camera.updateProjectionMatrix();
-      if (orbitTarget) {
-        orbitTarget.fromArray(camEval.target);
-      }
-    } else if (camera) {
-      camera.up.set(0, 1, 0);
-    }
+    const fps = this.stagingDoc.fps ?? 24;
+    const totalFrames = this.stagingDoc.durationFrames;
+    const f = THREE.MathUtils.clamp(Math.round(frameIdx), 0, Math.max(0, totalFrames - 1));
+    const tGlobal = f / fps;
+    const totalSec = (totalFrames / fps).toFixed(1);
+
+    const evalRes = evaluateStagingFrame({
+      runtime: this.runtime,
+      cuts: this.cuts,
+      frame: f,
+      camera,
+      applyCamera: this.autoDirectorCamera,
+      orbitTarget,
+    });
 
     if (this.hudCutText) {
-      this.hudCutText.textContent = `${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/${this.cuts.length} · ${tGlobal.toFixed(1)}s / 35.4s)`;
+      this.hudCutText.textContent = `${evalRes.activeCut.label} (Cut ${evalRes.cutIndex + 1}/${this.cuts.length} · ${tGlobal.toFixed(1)}s / ${totalSec}s)`;
     }
 
-    const activeSeg = NARRATION_SEGMENTS.find((s) => tGlobal >= s.start && tGlobal <= s.end + 0.15);
+    const segments = this.stagingDoc.narrationSegments ?? [];
+    const activeSeg = segments.find((s) => tGlobal >= s.start && tGlobal <= s.end + 0.15);
     if (this.subtitleOverlay) {
       this.subtitleOverlay.innerHTML = activeSeg
         ? `<span style="display:inline-block;padding:7px 14px;background:rgba(9,13,22,0.85);color:#facc15;border:1px solid rgba(250,204,21,0.4);border-radius:10px;font:800 15px/1.35 system-ui,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,0.5);">${activeSeg.text}</span>`
         : "";
     }
 
-    if (!this.isLoaded) {
-      this.ensureActorsLoaded();
-      return {
-        summary: "Chargement des 6 acteurs Polyfork (cEIXddIdtFI)...",
-        cutLabel: camEval.activeCut.label,
-        allNatural: true,
-      };
-    }
-
-    this.setAdmin.visible = false;
-    this.setLab.visible = false;
-    this.setCorridor.visible = false;
-    this.jason.root.visible = false;
-    this.proviseur.root.visible = false;
-    this.maya.root.visible = false;
-    this.professeur.root.visible = false;
-    this.agentMiller.root.visible = false;
-    this.agentDavis.root.visible = false;
-    this.jasonPhone.visible = false;
-    this.teacherKeys.visible = false;
-    this.sparkGroup.visible = false;
-    this.alarmLight.intensity = 0;
-
-    let allNatural = true;
-
-    if (f < 169) {
-      const tLocal = f / 24;
-      this.setAdmin.visible = true;
-      this.jason.root.visible = true;
-      this.proviseur.root.visible = true;
-      this.propBadge.visible = true;
-
-      const provTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: 0, y: 0, z: -1.05 }, yawDegrees: 0 },
-          { timeSeconds: 4.4, positionMeters: { x: 0, y: 0, z: -0.96 }, yawDegrees: 0 },
-          { timeSeconds: 5.4, positionMeters: { x: 0, y: 0, z: -0.86 }, yawDegrees: 0 },
-          { timeSeconds: 7.05, positionMeters: { x: 0, y: 0, z: -0.86 }, yawDegrees: 0 },
-        ],
-        tLocal,
-      );
-      const isUltimatum = tLocal >= 4.4;
-      const badgeTap = Math.sin(tLocal * 7.5) * 0.025;
-      const provRightTarget = isUltimatum
-        ? new THREE.Vector3(-0.24, 0.79, -0.38)
-        : new THREE.Vector3(0.08, 0.8 + Math.max(0, badgeTap), -0.22);
-      const provLeftTarget = isUltimatum ? new THREE.Vector3(0.24, 0.79, -0.38) : undefined;
-
-      const rProv = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.proviseur.session,
-        position: provTraj.position,
-        headingRad: provTraj.headingRad,
-        speedMps: provTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld:
-          tLocal > 1.2 && tLocal < 2.8
-            ? new THREE.Vector3(0.08, 0.77, -0.2)
-            : new THREE.Vector3(0, 1.18, 1.15),
-        torsoEulerOffsetRad: isUltimatum ? [0.22, 0, 0] : [0.06, 0, 0],
-        rightHandTargetWorld: provRightTarget,
-        rightHandWeight: 0.95,
-        leftHandTargetWorld: provLeftTarget,
-        leftHandWeight: isUltimatum ? 0.92 : 0.0,
-        speechEnergy: tLocal >= 4.4 ? 0.9 : 0.45,
-      });
-
-      const nodPitch = tLocal >= 5.2 ? Math.sin((tLocal - 5.2) * 5.5) * 0.09 : 0;
-      const rJason = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.jason.session,
-        position: new THREE.Vector3(0, 0, 1.15),
-        headingRad: Math.PI,
-        posture: "seated",
-        seatSurfaceYM: 0.45,
-        timeSeconds: tGlobal,
-        lookAtWorld:
-          tLocal > 1.3 && tLocal < 2.7
-            ? new THREE.Vector3(0.08, 0.77, -0.2)
-            : new THREE.Vector3(0, 1.42 + nodPitch, -0.92),
-        leftHandTargetWorld: new THREE.Vector3(-0.18, 0.68, 0.95),
-        leftHandWeight: 0.85,
-        rightHandTargetWorld: new THREE.Vector3(0.18, 0.68, 0.95),
-        rightHandWeight: 0.85,
-      });
-      allNatural = rProv.naturalness.isNatural && rJason.naturalness.isNatural;
-    } else if (f < 246) {
-      const tLocal = (f - 169) / 24;
-      this.setLab.visible = true;
-      this.maya.root.visible = true;
-
-      const isExploding = tLocal >= 1.35;
-      this.propBattery.material.color.setHex(isExploding ? 0xef4444 : 0xf59e0b);
-      this.propBattery.material.emissive.setHex(isExploding ? 0xdc2626 : 0xd97706);
-
-      if (isExploding) {
-        this.sparkGroup.visible = true;
-        const burstT = tLocal - 1.35;
-        this.sparkGroup.children.forEach((sp, idx) => {
-          const angle = idx * 1.37 + burstT * 8.0;
-          const radius = 0.05 + ((burstT * 0.55 + idx * 0.04) % 0.42);
-          sp.position.set(
-            Math.cos(angle) * radius,
-            Math.abs(Math.sin(angle * 1.7)) * radius * 1.3,
-            Math.sin(angle) * radius,
-          );
-        });
-      }
-
-      const mayaTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: 0, y: 0, z: 0.96 }, yawDegrees: 180 },
-          { timeSeconds: 1.35, positionMeters: { x: 0, y: 0, z: 0.96 }, yawDegrees: 180 },
-          { timeSeconds: 2.15, positionMeters: { x: -0.08, y: 0, z: 1.28 }, yawDegrees: 170 },
-          { timeSeconds: 3.2, positionMeters: { x: -0.38, y: 0, z: 1.42 }, yawDegrees: 115 },
-        ],
-        tLocal,
-      );
-
-      let leftTarget: THREE.Vector3 | undefined;
-      let rightTarget: THREE.Vector3 | undefined;
-      let torsoOffset: [number, number, number] = [0.1, 0, 0];
-
-      if (tLocal < 1.35) {
-        const tinker = Math.sin(tLocal * 9.0) * 0.02;
-        leftTarget = new THREE.Vector3(-0.14, 0.84 + tinker, 0.62);
-        rightTarget = new THREE.Vector3(0.05, 0.83 - tinker, 0.58);
-      } else if (tLocal < 2.35) {
-        torsoOffset = [-0.14, 0, 0];
-        leftTarget = mayaTraj.position.clone().add(new THREE.Vector3(-0.16, 1.36, -0.18));
-        rightTarget = mayaTraj.position.clone().add(new THREE.Vector3(0.16, 1.38, -0.18));
-      }
-
-      const rMaya = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.maya.session,
-        position: mayaTraj.position,
-        headingRad: mayaTraj.headingRad,
-        speedMps: mayaTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld: new THREE.Vector3(0.05, 0.82, 0.56),
-        torsoEulerOffsetRad: torsoOffset,
-        leftHandTargetWorld: leftTarget,
-        leftHandWeight: leftTarget ? 0.95 : 0.0,
-        rightHandTargetWorld: rightTarget,
-        rightHandWeight: rightTarget ? 0.95 : 0.0,
-      });
-      allNatural = rMaya.naturalness.isNatural;
-    } else if (f < 627) {
-      const tLocal = (f - 246) / 24;
-      this.setCorridor.visible = true;
-      this.jason.root.visible = true;
-      this.maya.root.visible = true;
-
-      this.alarmLight.intensity = 1.6 + Math.sin(tGlobal * 14.0) * 1.2;
-
-      const isUnlocked = tLocal >= 12.2;
-      this.readerLed.material.color.setHex(isUnlocked ? 0x22c55e : 0xef4444);
-      this.readerLed.material.emissive.setHex(isUnlocked ? 0x16a34a : 0xdc2626);
-
-      if (tLocal < 9.1) {
-        this.wallBoxCover.position.set(-0.98, 1.16, 0.72);
-        this.wallBoxCover.rotation.set(0, 0, 0);
-        this.wallBoxCover.visible = true;
-      } else {
-        const dropT = Math.min(1, (tLocal - 9.1) / 0.5);
-        this.wallBoxCover.position.set(-0.82, 1.16 - dropT * 1.12, 0.65);
-        this.wallBoxCover.rotation.set(dropT * 1.4, 0.4, dropT * 1.1);
-      }
-
-      const openRatio = THREE.MathUtils.smoothstep(tLocal, 12.9, 14.3);
-      this.doorGroup.rotation.y = -openRatio * 1.18;
-
-      const jasonTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: 0.05, y: 0, z: 2.35 }, yawDegrees: 180 },
-          { timeSeconds: 1.75, positionMeters: { x: -0.48, y: 0, z: 0.95 }, yawDegrees: -90 },
-          { timeSeconds: 5.5, positionMeters: { x: -0.45, y: 0, z: 1.12 }, yawDegrees: -85 },
-          { timeSeconds: 8.6, positionMeters: { x: -0.46, y: 0, z: 0.74 }, yawDegrees: -90 },
-          { timeSeconds: 13.0, positionMeters: { x: -0.46, y: 0, z: 0.74 }, yawDegrees: -90 },
-          { timeSeconds: 15.8, positionMeters: { x: -0.35, y: 0, z: 0.82 }, yawDegrees: -75 },
-        ],
-        tLocal,
-      );
-
-      let jasonLeft: THREE.Vector3 | undefined;
-      let jasonRight: THREE.Vector3 | undefined;
-      let jasonLook = new THREE.Vector3(-1.02, 1.18, 0.92);
-
-      if (tLocal >= 1.75 && tLocal < 3.4) {
-        const shake = Math.sin(tLocal * 22.0) * 0.025;
-        jasonRight = new THREE.Vector3(-0.92, 1.05 + shake, 0.95);
-        jasonLook = new THREE.Vector3(-1.05, 1.24, 1.05);
-      } else if (tLocal >= 3.4 && tLocal < 5.2) {
-        jasonLeft = new THREE.Vector3(-0.92, 1.28, 1.02);
-        jasonLook = new THREE.Vector3(-1.35, 1.24, 1.05);
-      } else if (tLocal >= 8.7 && tLocal < 10.5) {
-        const pull = Math.sin((tLocal - 8.7) * 14.0) * 0.03;
-        jasonLeft = new THREE.Vector3(-0.92 + pull, 1.18, 0.78);
-        jasonRight = new THREE.Vector3(-0.92 + pull, 1.16, 0.66);
-        jasonLook = new THREE.Vector3(-1.02, 1.18, 0.72);
-      } else if (tLocal >= 10.5 && tLocal < 12.9) {
-        this.jasonPhone.visible = true;
-        this.jasonPhone.position.set(-0.94, 1.14, 0.72);
-        this.jasonPhone.rotation.set(-0.35, Math.PI / 2, 0);
-        jasonLeft = new THREE.Vector3(-0.96, 1.18, 0.74);
-        jasonRight = new THREE.Vector3(-0.92, 1.13, 0.72);
-        jasonLook = new THREE.Vector3(-0.96, 1.15, 0.72);
-      } else if (tLocal >= 12.9 && tLocal < 14.4) {
-        jasonRight = new THREE.Vector3(-0.88, 1.06, 0.95);
-        jasonLook = new THREE.Vector3(-1.1, 1.2, 1.02);
-      } else if (tLocal >= 14.4) {
-        jasonLook = new THREE.Vector3(0.82, 2.58, -1.2);
-      }
-
-      const rJason = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.jason.session,
-        position: jasonTraj.position,
-        headingRad: jasonTraj.headingRad,
-        speedMps: jasonTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld: jasonLook,
-        leftHandTargetWorld: jasonLeft,
-        leftHandWeight: jasonLeft ? 0.95 : 0.0,
-        rightHandTargetWorld: jasonRight,
-        rightHandWeight: jasonRight ? 0.95 : 0.0,
-      });
-
-      const mayaTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: -1.42, y: 0, z: 1.05 }, yawDegrees: 90 },
-          { timeSeconds: 13.0, positionMeters: { x: -1.35, y: 0, z: 1.05 }, yawDegrees: 90 },
-          { timeSeconds: 14.8, positionMeters: { x: -0.68, y: 0, z: 1.08 }, yawDegrees: 80 },
-          { timeSeconds: 15.85, positionMeters: { x: -0.62, y: 0, z: 1.08 }, yawDegrees: 75 },
-        ],
-        tLocal,
-      );
-      const mayaGlassHands = tLocal < 12.8;
-      const rMaya = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.maya.session,
-        position: mayaTraj.position,
-        headingRad: mayaTraj.headingRad,
-        speedMps: mayaTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld: jasonTraj.position.clone().add(new THREE.Vector3(0, 1.35, 0)),
-        leftHandTargetWorld: mayaGlassHands ? new THREE.Vector3(-1.12, 1.28, 1.15) : undefined,
-        leftHandWeight: mayaGlassHands ? 0.9 : 0.0,
-        rightHandTargetWorld: mayaGlassHands ? new THREE.Vector3(-1.12, 1.26, 0.95) : undefined,
-        rightHandWeight: mayaGlassHands ? 0.9 : 0.0,
-      });
-
-      let profNat = true;
-      if (tLocal >= 4.2) {
-        this.professeur.root.visible = true;
-        this.teacherKeys.visible = true;
-        const profTraj = sampleFluidTrajectory(
-          [
-            { timeSeconds: 4.2, positionMeters: { x: 0.35, y: 0, z: -1.65 }, yawDegrees: 0 },
-            { timeSeconds: 6.4, positionMeters: { x: -0.42, y: 0, z: 0.42 }, yawDegrees: -75 },
-            { timeSeconds: 8.6, positionMeters: { x: -0.42, y: 0, z: 0.42 }, yawDegrees: -75 },
-            { timeSeconds: 9.6, positionMeters: { x: 0.25, y: 0, z: 0.15 }, yawDegrees: -45 },
-            { timeSeconds: 15.85, positionMeters: { x: 0.25, y: 0, z: 0.15 }, yawDegrees: -45 },
-          ],
-          tLocal,
-        );
-
-        let profRight: THREE.Vector3 | undefined;
-        if (tLocal >= 6.4 && tLocal < 8.6) {
-          const trySwipe = Math.sin((tLocal - 6.4) * 10.0) * 0.03;
-          profRight = new THREE.Vector3(-0.92, 1.18 + trySwipe, 0.72);
-        } else {
-          profRight = profTraj.position.clone().add(new THREE.Vector3(-0.18, 1.05, 0.22));
-        }
-        this.teacherKeys.position.copy(profRight);
-
-        const rProf = evaluateFluidShortCharacterPose({
-          sessionOrAvatar: this.professeur.session,
-          position: profTraj.position,
-          headingRad: profTraj.headingRad,
-          speedMps: profTraj.speedMps,
-          posture: "standing",
-          timeSeconds: tGlobal,
-          lookAtWorld: new THREE.Vector3(-1.02, 1.18, 0.72),
-          rightHandTargetWorld: profRight,
-          rightHandWeight: 0.92,
-        });
-        profNat = rProf.naturalness.isNatural;
-      }
-
-      allNatural = rJason.naturalness.isNatural && rMaya.naturalness.isNatural && profNat;
-    } else {
-      const tLocal = (f - 627) / 24;
-      this.setAdmin.visible = true;
-      this.proviseur.root.visible = true;
-      this.agentMiller.root.visible = true;
-      this.agentDavis.root.visible = true;
-      this.propBadge.visible = false;
-
-      const isDeleted = tLocal >= 7.2;
-      this.adminScreenGlow.material.color.setHex(isDeleted ? 0x22c55e : 0x38bdf8);
-      this.adminScreenGlow.material.emissive.setHex(isDeleted ? 0x16a34a : 0x0284c7);
-
-      const provTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: 0.0, y: 0, z: -0.88 }, yawDegrees: -15 },
-          { timeSeconds: 2.8, positionMeters: { x: -0.08, y: 0, z: -0.84 }, yawDegrees: -32 },
-          { timeSeconds: 5.3, positionMeters: { x: -0.22, y: 0, z: -0.78 }, yawDegrees: -48 },
-          { timeSeconds: 9.25, positionMeters: { x: -0.22, y: 0, z: -0.78 }, yawDegrees: -48 },
-        ],
-        tLocal,
-      );
-
-      let provRightHand: THREE.Vector3 | undefined;
-      if (tLocal >= 5.2 && tLocal < 7.1) {
-        provRightHand = new THREE.Vector3(-0.42, 1.12, -0.42);
-      } else if (tLocal >= 7.1) {
-        provRightHand = new THREE.Vector3(-0.26, 0.78, -0.42);
-      }
-
-      const rProv = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.proviseur.session,
-        position: provTraj.position,
-        headingRad: provTraj.headingRad,
-        speedMps: provTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld:
-          tLocal < 2.2
-            ? new THREE.Vector3(-0.48, 1.04, -0.34)
-            : new THREE.Vector3(-0.68, 1.38, -0.35),
-        rightHandTargetWorld: provRightHand,
-        rightHandWeight: provRightHand ? 0.95 : 0.0,
-        speechEnergy: tLocal >= 5.2 ? 0.95 : 0.0,
-      });
-
-      const millerTraj = sampleFluidTrajectory(
-        [
-          { timeSeconds: 0.0, positionMeters: { x: -0.68, y: 0, z: 0.22 }, yawDegrees: 165 },
-          { timeSeconds: 5.4, positionMeters: { x: -0.68, y: 0, z: 0.22 }, yawDegrees: 155 },
-          { timeSeconds: 7.2, positionMeters: { x: -0.58, y: 0, z: 0.14 }, yawDegrees: 160 },
-          { timeSeconds: 9.25, positionMeters: { x: -0.58, y: 0, z: 0.14 }, yawDegrees: 160 },
-        ],
-        tLocal,
-      );
-      const millerLook =
-        tLocal < 3.2
-          ? new THREE.Vector3(-0.48, 1.04, -0.34)
-          : tLocal >= 5.4 && tLocal < 6.4
-            ? new THREE.Vector3(-0.92, 1.38, 0.05)
-            : tLocal >= 6.5 && tLocal < 8.0
-              ? new THREE.Vector3(-0.52, 0.78, -0.18)
-              : provTraj.position.clone().add(new THREE.Vector3(0, 1.42, 0));
-
-      const rMiller = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.agentMiller.session,
-        position: millerTraj.position,
-        headingRad: millerTraj.headingRad,
-        speedMps: millerTraj.speedMps,
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld: millerLook,
-        torsoEulerOffsetRad: tLocal < 3.0 || (tLocal >= 6.5 && tLocal < 8.0) ? [0.14, 0, 0] : [0, 0, 0],
-        rightHandTargetWorld:
-          tLocal >= 6.4 ? new THREE.Vector3(-0.5, 0.8, -0.18) : new THREE.Vector3(-0.48, 0.92, -0.1),
-        rightHandWeight: 0.92,
-      });
-
-      const davisPos = new THREE.Vector3(-0.98, 0, 0.05);
-      const davisLook =
-        tLocal < 3.2
-          ? new THREE.Vector3(-0.48, 1.04, -0.34)
-          : tLocal >= 5.4 && tLocal < 6.4
-            ? millerTraj.position.clone().add(new THREE.Vector3(0, 1.38, 0))
-            : provTraj.position.clone().add(new THREE.Vector3(0, 1.42, 0));
-      const rDavis = evaluateFluidShortCharacterPose({
-        sessionOrAvatar: this.agentDavis.session,
-        position: davisPos,
-        headingRad: THREE.MathUtils.degToRad(135),
-        posture: "standing",
-        timeSeconds: tGlobal,
-        lookAtWorld: davisLook,
-        torsoEulerOffsetRad: tLocal >= 6.8 ? [0.09, 0, 0] : [0, 0, 0],
-      });
-
-      allNatural =
-        rProv.naturalness.isNatural &&
-        rMiller.naturalness.isNatural &&
-        rDavis.naturalness.isNatural;
-    }
-
     return {
-      summary: `cEIXddIdtFI 3D Live · ${camEval.activeCut.label} (Cut ${camEval.cutIndex + 1}/${this.cuts.length})`,
-      cutLabel: camEval.activeCut.label,
-      allNatural,
+      summary: `${this.projectId} 3D Live · ${evalRes.activeCut.label} (Cut ${evalRes.cutIndex + 1}/${this.cuts.length})`,
+      cutLabel: evalRes.activeCut.label,
+      allNatural: evalRes.allNatural,
     };
   }
 }

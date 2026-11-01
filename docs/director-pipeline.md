@@ -7,10 +7,12 @@ Chaque étape est pilotée par des **données** (JSON) et vérifiable. Un autre 
 | 1. Casting | `node scripts/polyfork_assets.mjs cast <projectId> [--pin CHAR=assetId]` | personnages de l'histoire (API 8005) | `frontend/public/casts/<id>.json` (+ GLB en cache, SHA256 dans `config/polyfork-pins.json`) |
 | 2. Décor | `node scripts/studio-decor.mjs resolve --project <id> --api http://127.0.0.1:8005` (dans `slop-newyork`) | sets de l'histoire | `.local/studio-decor/<id>.decor.json` : lieu + pièce réels de la ville, confiance, alternatives |
 | 2b. Vérif décor | `node scripts/studio-decor.mjs inspect --from <decor.json>` | décor résolu | PNG (plan + vues de chaque pièce) + `review.json` pour un modèle vision |
-| 3. Plans | écrire `frontend/public/shotlists/<id>.json` | découpage | liste de plans |
-| 4. QA caméra | `node scripts/render_project_<id>_short.mjs <id> --qa` | shot list | `.local/generalization/qa_<id>/{review.json,montage.png}` |
-| 5. Correction auto | `... --autofix` | plans en échec | angles/distances alternatifs réécrits dans la shot list |
-| 6. Rendu | `node scripts/render_project_<id>_short.mjs <id>` | tout | MP4 |
+| 2c. Export décor | `node scripts/studio-decor.mjs export --location <locId> --out .../frontend/public/decor/<locId>.glb` | lieu de la ville | `.glb` + `.json` (pièces, ancres, mobilier) |
+| 3. Mise en scène | écrire `frontend/public/stagings/<id>.json` | chorégraphie | accessoires (`props`), scènes, trajectoires (`waypoints`), regards (`lookAt`), mains IK (`leftHand`/`rightHand`) & interactions Kimodo (`kimodoInteraction`) |
+| 4. Plans caméra | écrire `frontend/public/shotlists/<id>.json` | découpage | liste de plans + offsets `decor.stages` |
+| 5. QA caméra | `node scripts/render_short_project.mjs <id> --qa` | staging + shotlist | `.local/generalization/qa_<id>/{review.json,montage.png}` |
+| 6. Correction auto | `node scripts/render_short_project.mjs <id> --autofix` | plans en échec | angles/distances alternatifs réécrits dans la shot list |
+| 7. Rendu & 3D Live | `node scripts/render_short_project.mjs <id>` / `?project=<id>` | les 3 JSON | `.local/generalization/short_<id>_fastcut.mp4` + viewer 3D interactif dans le navigateur |
 
 ## Shot list (`shotlist-1`)
 Un plan = `{ id, label, startFrame, endFrame, easing, shakeIntensity, from, to, subjects, frame? }`.

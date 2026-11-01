@@ -1011,7 +1011,7 @@ async function bootstrapStudio(): Promise<void> {
       }
       await loadScenario(manifest.scenarios[0].scenario_id, "vrm_json");
       const urlProject = new URLSearchParams(window.location.search).get("project");
-      if (urlProject === "cEIXddIdtFI") {
+      if (urlProject) {
         setV2InteractionMode("studio_project_cEIXddIdtFI_short");
         isPlaying = true;
         btnPlayPause.textContent = "Pause";

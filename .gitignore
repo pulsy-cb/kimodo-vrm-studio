@@ -39,3 +39,6 @@ frontend/public/test_outputs/*.json
 
 # Exported real-city decor (licence forbids redistributing files). Regenerate with slop-newyork/scripts/studio-decor.mjs export
 frontend/public/decor/*.glb
+
+# Autonomous agent runtime DB and artifacts
+data/

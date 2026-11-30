@@ -12,6 +12,7 @@ export interface InteractionEvent {
   grip_family?: string | null;
   target_zone?: string | null;
   action?: string | null;
+  grasp_plan?: Record<string, unknown> | null;
 }
 
 export interface VrmMotionMetadata {

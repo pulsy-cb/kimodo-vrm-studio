@@ -742,6 +742,10 @@ def compile_symbolic_plan_to_kimodo(
             held_object = target_id
             held_object_rest_pos = target_pos
             ev_type = "grab" if target_id == "smartphone" else "grasp"
+            grasp_plan_dict: Optional[Dict[str, Any]] = None
+            if obj is not None:
+                from backend.grasp.synthesis import synthesize_grasp
+                grasp_plan_dict = synthesize_grasp(obj, (cur_x, cur_z), hand=hand).model_dump()
             interaction_events.append(
                 InteractionEventSpec(
                     type=ev_type,
@@ -752,6 +756,7 @@ def compile_symbolic_plan_to_kimodo(
                     target_position=[round(v, 3) for v in target_pos],
                     grip_family=grip_fam,
                     action=step.action,
+                    grasp_plan=grasp_plan_dict,
                 )
             )
 

@@ -290,6 +290,7 @@ class InteractionEventSpec(BaseModel):
     grip_family: Optional[Literal["power_wrap", "pinch", "handle_hook", "lateral_side", "two_hand", "surface_press"]] = Field(default=None)
     target_zone: Optional[str] = Field(default=None, max_length=64)
     action: Optional[str] = Field(default=None, max_length=64)
+    grasp_plan: Optional[Dict[str, Any]] = Field(default=None)
 
     @field_validator("type", "target_object")
     @classmethod

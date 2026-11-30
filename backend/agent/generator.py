@@ -42,15 +42,23 @@ class ModalGenerator:
         self.api_token = api_token if api_token is not None else _read_modal_token()
 
     async def generate(self, kimodo_req: Dict[str, Any], seed: int) -> Tuple[Dict[str, Any], float, Optional[str]]:
-        req_payload = dict(kimodo_req)
+        import copy
+        req_payload = copy.deepcopy(kimodo_req)
         req_payload["seed"] = int(seed)
+        saved_grasp_plans: Dict[int, Any] = {}
+        for idx, ev in enumerate(req_payload.get("interaction_events") or []):
+            if isinstance(ev, dict) and "grasp_plan" in ev:
+                gp = ev.pop("grasp_plan")
+                if gp is not None:
+                    saved_grasp_plans[idx] = gp
         headers: Dict[str, str] = {"Content-Type": "application/json"}
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
 
         async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
             gr = await client.post(f"{self.base_url}/api/v1/jobs/generate", json=req_payload, headers=headers)
-            gr.raise_for_status()
+            if gr.status_code >= 400:
+                raise RuntimeError(f"Modal HTTP {gr.status_code}: {gr.text[:500]}")
             job_id = str(gr.json()["job_id"])
             while True:
                 await asyncio.sleep(1.5)
@@ -58,7 +66,12 @@ class ModalGenerator:
                 if st["status"] == "completed":
                     dl = await client.get(f"{self.base_url}/api/v1/jobs/{job_id}/download/vrm_json", headers=headers)
                     dl.raise_for_status()
-                    return dl.json(), float(st.get("inference_time_sec") or 0.0), job_id
+                    vrm_json = dl.json()
+                    for idx, gp in saved_grasp_plans.items():
+                        evs = vrm_json.get("interaction_events") or []
+                        if idx < len(evs):
+                            evs[idx]["grasp_plan"] = gp
+                    return vrm_json, float(st.get("inference_time_sec") or 0.0), job_id
                 if st["status"] == "failed":
                     raise RuntimeError(f"Modal job {job_id} failed: {st.get('error')}")
 

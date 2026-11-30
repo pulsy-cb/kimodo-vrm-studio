@@ -675,14 +675,24 @@ def compile_symbolic_plan_to_kimodo(
             reach_thresh = 0.45 if is_low_grasp else 0.55
             if obj is not None and posture == "standing" and math.hypot(target_pos[0] - cur_x, target_pos[2] - cur_z) > reach_thresh:
                 if is_low_grasp:
+                    # Pick a close stand-off 0.34m from target_pos on a side clear of furniture obstacles
+                    boxes_grasp = _obstacle_aabbs(scene, margin=0.22)
                     yaw_to_obj = _yaw_between(cur_x, cur_z, target_pos[0], target_pos[2])
                     dest_x = round(target_pos[0] - 0.34 * math.sin(yaw_to_obj), 3)
                     dest_z = round(target_pos[2] - 0.34 * math.cos(yaw_to_obj), 3)
-                    routed = _route_around_obstacles((cur_x, cur_z), (dest_x, dest_z), scene)
+                    if _point_in_any_box(dest_x, dest_z, boxes_grasp):
+                        for cand_dx, cand_dz in ((0.0, 0.34), (0.0, -0.34), (-0.34, 0.0), (0.34, 0.0)):
+                            cx, cz = round(target_pos[0] + cand_dx, 3), round(target_pos[2] + cand_dz, 3)
+                            if not _point_in_any_box(cx, cz, boxes_grasp):
+                                dest_x, dest_z = cx, cz
+                                yaw_to_obj = _yaw_between(dest_x, dest_z, target_pos[0], target_pos[2])
+                                break
+                    routed = _route_around_obstacles((cur_x, cur_z), (dest_x, dest_z), scene, margin=0.22)
+                    routed[-1] = (dest_x, dest_z)
                     wp_end = max(start_f + 1, mid_f - 4)
                     if wp_end > int(waypoints[-1][0]):
                         _append_routed_waypoints(waypoints, (cur_x, cur_z), routed, start_f, wp_end, yaw_to_obj)
-                    cur_x, cur_z = routed[-1]
+                    cur_x, cur_z = dest_x, dest_z
                     cur_yaw = yaw_to_obj
                 else:
                     cur_x, cur_z, cur_yaw = _approach_pose_for_object(obj, cur_x, cur_z)

@@ -107,9 +107,22 @@ async def run_scenario(
         tools_schema = openai_tool_schemas()
         any_best_effort = False
 
-        for ph in phase_plan.phases:
+        for p_idx, ph in enumerate(phase_plan.phases):
             if (db.get_scenario(scenario_id) or {}).get("status") == "cancelled":
                 return db.get_scenario(scenario_id) or {}
+
+            # If this phase ends with an open `walk_to` and the next phase interacts with an object,
+            # guide the walk toward that object so obstacle detouring picks the right side of furniture.
+            phase_steps = [s.model_copy(deep=True) for s in ph.steps]
+            if (
+                p_idx + 1 < len(phase_plan.phases)
+                and phase_steps[-1].kind == "walk_to"
+                and (phase_steps[-1].target_object is None or phase_steps[-1].action == "walk_around")
+            ):
+                nxt_target = next((s.target_object for s in phase_plan.phases[p_idx + 1].steps if s.target_object), None)
+                if nxt_target:
+                    phase_steps[-1].target_object = nxt_target
+                    phase_steps[-1].action = None
 
             db.update_phase(scenario_id, ph.index, status="generating")
             db.emit_event(scenario_id, "phase_started", {"phase": ph.index, "name": ph.name})
@@ -117,7 +130,7 @@ async def run_scenario(
                 prefix_by_phase[ph.index] = prefix_kfs
 
             kreq, _ = compile_symbolic_plan_to_kimodo(
-                SymbolicActionPlan(steps=ph.steps),
+                SymbolicActionPlan(steps=phase_steps),
                 scene,
                 PlanRequest(
                     instruction=ph.goal,

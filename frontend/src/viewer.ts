@@ -16,6 +16,8 @@ declare global {
       ready: boolean;
       seekToFrame: (frameIdx: number) => FrameTelemetry | null;
       setPlaying: (playing: boolean) => void;
+      loadMotionJson: (vrmJson: VrmMotionData, label?: string) => void;
+      setCamera: (preset: string) => void;
       getState: () => {
         totalFrames: number;
         currentFrame: number;
@@ -451,6 +453,29 @@ async function bootstrap(): Promise<void> {
     setPlaying: (playing: boolean) => {
       isPlaying = playing;
       btnPlay.textContent = isPlaying ? "Pause" : "Play";
+    },
+    loadMotionJson: (vrmJson: VrmMotionData, label = "motion") => {
+      loadMotionJson(vrmJson, label);
+    },
+    setCamera: (preset: string) => {
+      const hips = lastTelemetry?.hipsWorldPosA ?? [0, 0.92, -0.55];
+      const hx = hips[0], hy = hips[1], hz = hips[2];
+      if (preset === "side") {
+        camera.position.set(hx + 2.2, hy + 0.35, hz + 0.15);
+        orbit.target.set(hx, hy, hz);
+      } else if (preset === "top") {
+        camera.position.set(hx, hy + 3.4, hz + 0.4);
+        orbit.target.set(hx, hy * 0.5, hz);
+      } else if (preset === "hand_close") {
+        const rh = lastTelemetry?.rightHandWorldPosA ?? [hx, hy, hz];
+        camera.position.set(rh[0] + 0.55, rh[1] + 0.25, rh[2] + 0.65);
+        orbit.target.set(rh[0], rh[1], rh[2]);
+      } else {
+        camera.position.set(hx + 1.4, hy + 0.6, hz + 2.1);
+        orbit.target.set(hx, hy, hz);
+      }
+      orbit.update();
+      renderer.render(scene, camera);
     },
     getState: () => ({
       totalFrames,

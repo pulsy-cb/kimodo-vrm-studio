@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { mountAgentScenarioTimeline } from "./agentTimeline";
 import { createAvatarCollisionRig } from "./collisionSystem";
 import { InteractionController } from "./interactionController";
 import { type AvatarSlot, KimodoVRMRetargeter, loadVrmAvatar } from "./retargeter";
@@ -267,13 +268,33 @@ async function bootstrap(): Promise<void> {
     evaluateFrame(currentFrameInt);
   };
 
-  // Load ?motion= from URL or default demo
-  const requestedMotion = new URLSearchParams(window.location.search).get("motion");
-  const loadedRequested = requestedMotion ? await fetchAndLoadMotion(requestedMotion) : false;
-  if (!loadedRequested) {
-    const okDemo = await fetchAndLoadMotion(DEFAULT_MOTION_URL);
-    if (!okDemo) {
-      await fetchAndLoadMotion(FALLBACK_MOTION_URL);
+  // Load ?scenario= or ?motion= from URL or default demo
+  const urlParams = new URLSearchParams(window.location.search);
+  const requestedScenario = urlParams.get("scenario");
+  const requestedMotion = urlParams.get("motion");
+  if (requestedScenario) {
+    await mountAgentScenarioTimeline(
+      requestedScenario,
+      (f) => {
+        isPlaying = false;
+        btnPlay.textContent = "Play";
+        currentFrameFloat = f;
+        evaluateFrame(f);
+      },
+      async (url, label) => {
+        const res = await fetch(url);
+        if (res.ok) {
+          loadMotionJson((await res.json()) as VrmMotionData, label);
+        }
+      },
+    );
+  } else {
+    const loadedRequested = requestedMotion ? await fetchAndLoadMotion(requestedMotion) : false;
+    if (!loadedRequested) {
+      const okDemo = await fetchAndLoadMotion(DEFAULT_MOTION_URL);
+      if (!okDemo) {
+        await fetchAndLoadMotion(FALLBACK_MOTION_URL);
+      }
     }
   }
 

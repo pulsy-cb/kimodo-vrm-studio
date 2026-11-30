@@ -6,7 +6,7 @@
  *   node scripts/render_short_project.mjs <projectId> [--qa] [--autofix] [--no-decor]
  *
  * Driven 100% by JSON data files (no project-specific JS code):
- * - `frontend/public/casts/<projectId>.json` (resolved Polyfork `.glb` characters per story role)
+ * - `frontend/public/casts/<projectId>.json` (resolved VRM characters per story role)
  * - `frontend/public/shotlists/<projectId>.json` (camera cuts, subject-relative `frame` specs, real city `.glb` decor)
  * - `frontend/public/stagings/<projectId>.json` (sets, story props, VFX animations, actor trajectories, gaze, hand IK & Kimodo interactions)
  */
@@ -90,7 +90,7 @@ try {
 }
 
 console.log(
-  `[short-director] Cast: ${CAST ? Object.values(CAST).map((c) => c.assetId).join(", ") : "fallback models"}`,
+  `[short-director] Cast: ${CAST ? Object.values(CAST).map((c) => c.name || c.vrm).join(", ") : "fallback models"}`,
 );
 const DECOR = SHOT_DOC.decor && !process.argv.includes("--no-decor") ? SHOT_DOC.decor : null;
 console.log(`[short-director] Decor: ${DECOR ? DECOR.glb : "procedural boxes"}`);
@@ -123,7 +123,7 @@ await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 450
 await page.evaluate(
   async ({ width, height, fastCuts, stagingDoc, wordSegments, cast, decor }) => {
     window.__KIMODO_STUDIO__.setPlaying(false);
-    const { scene, camera, renderer, slotA, slotB, GLTFLoader, interactionApi: api } =
+    const { scene, camera, renderer, slotA, slotB, GLTFLoader, loadVrmAvatar, interactionApi: api } =
       window.__KIMODO_STUDIO__._debug;
 
     if (slotA?.vrm?.scene) slotA.vrm.scene.visible = false;
@@ -159,16 +159,13 @@ await page.evaluate(
     }
 
     const loader = new GLTFLoader();
-    const loadPolyActor = async (url, scale = 1) => {
-      const gltf = await loader.loadAsync(url);
-      gltf.scene.traverse((o) => {
-        if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-      });
-      gltf.scene.scale.setScalar(scale);
-      scene.add(gltf.scene);
+    const loadVrmActor = async (url, scale = 1, tint) => {
+      const { vrm } = await loadVrmAvatar(url, tint);
+      vrm.scene.scale.setScalar(scale);
+      scene.add(vrm.scene);
       return {
-        root: gltf.scene,
-        session: new api.InteractionSession(gltf.scene),
+        root: vrm.scene,
+        session: new api.InteractionSession(vrm),
       };
     };
 
@@ -181,9 +178,9 @@ await page.evaluate(
     const loadedActors = {};
     for (const actorId of actorIds) {
       const entry = cast?.[actorId];
-      const url = entry?.glb ?? fallbackMap[actorId] ?? "/models/polyfork/leo.glb";
+      const url = entry?.vrm ?? fallbackMap[actorId] ?? "/models/VRM1_Constraint_Twist_Sample.vrm";
       const scale = entry?.scale ?? 1;
-      loadedActors[actorId] = await loadPolyActor(url, scale);
+      loadedActors[actorId] = await loadVrmActor(url, scale, entry?.tint);
     }
 
     let decorScene = null;
@@ -427,7 +424,7 @@ if (QA) {
     generatedAt: new Date().toISOString(),
     stagingFile: path.relative(process.cwd(), STAGING_FILE),
     shotlistFile: path.relative(process.cwd(), SHOTLIST_FILE),
-    cast: CAST ? Object.fromEntries(Object.entries(CAST).map(([k, v]) => [k, v.assetId])) : null,
+    cast: CAST ? Object.fromEntries(Object.entries(CAST).map(([k, v]) => [k, v.name || v.vrm])) : null,
     summary: {
       cuts: cuts.length,
       failing: failing.map((c) => c.cutId),

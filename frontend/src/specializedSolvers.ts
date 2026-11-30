@@ -255,7 +255,7 @@ export function adaptHandFingersToObjectSurface(
   //  - a phalange that penetrates backs off (as before),
   //  - at full grip, a phalange that hovers above the surface closes onto it ("close until contact"), proximal segments first,
   //    so small objects (bottle, remote) get a real wrapped grip instead of the generic template curl.
-  //  - for rigid hands with no finger bones (e.g. Polyfork 31-joint rigs), skip finger flexion iterations entirely.
+  //  - for VRM avatars without optional finger bones, skip finger flexion iterations entirely.
   const FULL_GRIP = closureWeight >= 0.9;
   const SUB_ITERS = !hasAnyFingerBone ? 0 : closureWeight > 0.15 ? (FULL_GRIP ? 16 : 8) : 2;
   const MAX_FLEX: [number, number, number] = [1.35, 1.6, 1.1];

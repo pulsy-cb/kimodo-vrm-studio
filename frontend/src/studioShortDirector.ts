@@ -289,7 +289,7 @@ export interface FluidCharacterPoseRequest {
 }
 
 /**
- * Pose a Polyfork or VRM character with fluid locomotion, continuous breathing, weight shift,
+ * Pose a VRM character with fluid locomotion, continuous breathing, weight shift,
  * damped head/neck gaze tracking, two-hand world IK targets, and full anatomical naturalness clamping.
  */
 export function evaluateFluidShortCharacterPose(
@@ -306,9 +306,9 @@ export function evaluateFluidShortCharacterPose(
   const speed = req.speedMps ?? 0;
   const posture = req.posture ?? "standing";
 
-  session.host.scene.position.copy(req.position);
-  session.host.scene.rotation.set(0, req.headingRad, 0);
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.position.copy(req.position);
+  session.vrm.scene.rotation.set(0, req.headingRad, 0);
+  session.vrm.scene.updateMatrixWorld(true);
 
   if (posture === "standing" && speed > 0.08) {
     // Active walking or running gait
@@ -317,7 +317,7 @@ export function evaluateFluidShortCharacterPose(
     applyStudioWalkingGait(session, phase, { strideScale });
 
     // Add forward sprint lean when running (`speed > 1.3 m/s`)
-    const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+    const spine = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
     if (spine && speed > 1.1) {
       const sprintLean = Math.min(0.24, (speed - 1.0) * 0.14);
       spine.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(sprintLean, 0, 0)));
@@ -332,11 +332,11 @@ export function evaluateFluidShortCharacterPose(
   }
 
   // Secondary life layer: thoracic breathing + subtle pelvis weight shift + speech emphasis
-  const hips = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
-  const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
-  const chest = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
-  const neck = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Neck);
-  const head = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+  const hips = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spine = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const chest = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Chest);
+  const neck = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Neck);
+  const head = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
 
   const t = req.timeSeconds;
   const breath = Math.sin(t * 2.6) * 0.018;
@@ -356,7 +356,7 @@ export function evaluateFluidShortCharacterPose(
       new THREE.Quaternion().setFromEuler(new THREE.Euler(breath * 0.8 + speech * 0.5, 0, 0)),
     );
   }
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.updateMatrixWorld(true);
 
   // Continuous Head + Neck Gaze Tracking (`lookAtWorld`)
   if (req.lookAtWorld && head) {
@@ -399,7 +399,7 @@ export function evaluateFluidShortCharacterPose(
 
   // World-space Left / Right Hand IK targets (with natural downward-outward elbow pole)
   const avatarFrame = getAvatarFrameWorld(session.vrm);
-  const rootPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const rootPos = session.vrm.scene.getWorldPosition(new THREE.Vector3());
 
   if (req.leftHandTargetWorld && (req.leftHandWeight ?? 1.0) > 0.01) {
     const w = THREE.MathUtils.clamp(req.leftHandWeight ?? 1.0, 0, 1);
@@ -449,8 +449,8 @@ export function evaluateFluidShortCharacterPose(
     );
   }
 
-  session.host.update(0);
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.update(0);
+  session.vrm.scene.updateMatrixWorld(true);
   const naturalness = enforceAnatomicalPostureNaturalness(session.vrm);
 
   return { session, naturalness };

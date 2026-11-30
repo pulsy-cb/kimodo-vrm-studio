@@ -303,3 +303,223 @@ def test_grasp_compute_endpoint_contract():
     assert res_far.feasible is False
     assert res_far.failure_code == "OUT_OF_REACH"
 
+
+def test_action_planner_deterministic_and_sparse_compiler():
+    import asyncio
+    from backend.action_planner import PlanRequest, plan_autonomous_action
+    from backend.ik_adapter import compile_constraints_to_kimodo
+
+    res = asyncio.run(
+        plan_autonomous_action(
+            PlanRequest(
+                instruction="Va au bureau, prends le smartphone, passe un appel puis repose-le",
+                use_llm=False,
+            )
+        )
+    )
+    assert res.planner_source == "deterministic_fallback"
+    assert len(res.symbolic_plan.steps) == 4
+    assert 1 <= res.sparse_keyframe_count <= 10
+    assert len(res.kimodo_request.segments) == 4
+    assert len(res.kimodo_request.interaction_events) >= 2
+
+    _, ik_audit = compile_constraints_to_kimodo(
+        res.kimodo_request.constraints,
+        default_heading=res.kimodo_request.first_heading_angle,
+    )
+    assert ik_audit["max_ik_residual_m"] < 1e-6
+
+
+def test_action_planner_custom_unknown_object_and_freeform_motion():
+    import asyncio
+    from backend.action_planner import (
+        PlanRequest,
+        SceneObjectState,
+        SceneStateInput,
+        SymbolicActionPlan,
+        SymbolicActionStep,
+        compile_symbolic_plan_to_kimodo,
+        plan_autonomous_action,
+    )
+    from backend.ik_adapter import compile_constraints_to_kimodo
+
+    custom_scene = SceneStateInput(
+        objects=[
+            SceneObjectState(
+                id="wooden_crate",
+                label="Caisse en bois",
+                category="surface",
+                position=[0.6, 0.0, -0.8],
+                dimensions_m=[0.7, 0.72, 0.7],
+                geometric_family="furniture",
+                graspable=False,
+                is_surface=True,
+            ),
+            SceneObjectState(
+                id="magic_lantern",
+                label="Lanterne magique",
+                category="tool",
+                position=[0.6, 0.76, -0.8],
+                dimensions_m=[0.12, 0.22, 0.12],
+                geometric_family="handle_vessel",
+                graspable=True,
+            ),
+        ]
+    )
+
+    plan = SymbolicActionPlan(
+        steps=[
+            SymbolicActionStep(kind="walk_to", target_object="wooden_crate", duration_sec=2.0),
+            SymbolicActionStep(kind="grasp", target_object="magic_lantern", hand="right", duration_sec=2.0),
+            SymbolicActionStep(
+                kind="hold_or_use",
+                target_object="magic_lantern",
+                hand="right",
+                target_zone="raised_high",
+                duration_sec=2.5,
+            ),
+            SymbolicActionStep(
+                kind="motion",
+                duration_sec=2.5,
+                prompt_hint="A person turns around slowly in place while looking around the room.",
+            ),
+            SymbolicActionStep(kind="place_on", target_object="wooden_crate", hand="right", duration_sec=2.0),
+        ]
+    )
+    kimodo_req, sparse_count = compile_symbolic_plan_to_kimodo(
+        plan,
+        custom_scene,
+        PlanRequest(instruction="custom test", use_llm=False),
+    )
+    assert sparse_count >= 5
+    assert len(kimodo_req.segments) == 5
+    grasp_ev = next(e for e in kimodo_req.interaction_events if e.type == "grasp")
+    rel_ev = next(e for e in kimodo_req.interaction_events if e.type == "release")
+    assert grasp_ev.target_object == "magic_lantern"
+    assert grasp_ev.grip_family == "handle_hook"
+    assert rel_ev.target_object == "magic_lantern"
+    assert grasp_ev.end_frame == rel_ev.start_frame
+
+    _, ik_audit = compile_constraints_to_kimodo(
+        kimodo_req.constraints,
+        default_heading=kimodo_req.first_heading_angle,
+    )
+    assert ik_audit["max_ik_residual_m"] < 1e-6
+
+    # Also test deterministic fallback on a completely freeform motion without objects
+    res_free = asyncio.run(
+        plan_autonomous_action(
+            PlanRequest(
+                instruction="Fais une petite danse joyeuse et étire-toi",
+                scene=custom_scene,
+                use_llm=False,
+            )
+        )
+    )
+    assert res_free.symbolic_plan.steps[0].kind == "motion"
+
+
+def test_motion_audit_pass_collision_and_out_of_reach():
+    from backend.action_planner import PlanRequest, plan_autonomous_action
+    from backend.motion_audit import audit_vrm_motion
+    import asyncio
+
+    plan_res = asyncio.run(
+        plan_autonomous_action(
+            PlanRequest(instruction="Va au bureau, prends le smartphone", use_llm=False)
+        )
+    )
+    # 1. Clean motion -> passed=True
+    clean_vrm = {
+        "metadata": {"fps": 30},
+        "hips_position": [[0.55, 0.96, -0.55]] * 90,
+        "foot_contacts": {"left_heel": [1.0] * 90, "right_heel": [1.0] * 90},
+        "tracked_joint_positions_m": {
+            "LeftFoot": [[0.65, 0.05, -0.55]] * 90,
+            "RightFoot": [[0.45, 0.05, -0.55]] * 90,
+        },
+        "interaction_events": [
+            {"type": "grab", "target_object": "smartphone", "start_frame": 75, "end_frame": 89, "target_position": [0.35, 0.76, -1.0]}
+        ],
+    }
+    rep_ok = audit_vrm_motion(clean_vrm, original_request=plan_res.kimodo_request)
+    assert rep_ok.passed is True
+    assert rep_ok.metrics["collision_frames"] == 0.0
+    assert rep_ok.metrics["foot_skate_ratio"] == 0.0
+
+    # 2. Desk collision + out-of-reach -> passed=False + repaired_request generated
+    bad_vrm = {
+        "metadata": {"fps": 30},
+        "hips_position": [[0.0, 0.96, -1.2]] * 90,  # inside desk center [0, 0, -1.2]
+        "interaction_events": [
+            {"type": "grasp", "target_object": "mug", "start_frame": 75, "end_frame": 89, "target_position": [1.5, 0.80, -1.2]}
+        ],
+    }
+    rep_bad = audit_vrm_motion(bad_vrm, original_request=plan_res.kimodo_request)
+    assert rep_bad.passed is False
+    codes = {i.code for i in rep_bad.issues}
+    assert "FURNITURE_COLLISION" in codes
+    assert "OUT_OF_REACH" in codes
+    assert rep_bad.repaired_request is not None
+    assert len(rep_bad.suggested_waypoint_fixes) >= 2
+
+
+def test_obstacle_detour_and_floor_pickup_stow():
+    from backend.action_planner import (
+        PlanRequest,
+        SceneObjectState,
+        SceneStateInput,
+        SymbolicActionPlan,
+        SymbolicActionStep,
+        _route_around_obstacles,
+        compile_symbolic_plan_to_kimodo,
+        default_studio_objects,
+    )
+
+    scene = SceneStateInput(
+        avatar_position=[0.0, 0.0, 1.5],
+        avatar_yaw=math.pi,
+        objects=default_studio_objects()
+        + [
+            SceneObjectState(
+                id="banknote",
+                label="Billet",
+                category="currency",
+                position=[-1.15, 0.015, -1.15],
+                dimensions_m=[0.15, 0.002, 0.07],
+                geometric_family="thin_sheet",
+                graspable=True,
+                supported_actions=["grasp", "stow", "place_on"],
+            )
+        ],
+    )
+
+    # 1. Straight path [0, 1.5] -> [0, -2.5] crosses chair & desk -> must detour outside [-0.86, 0.86]
+    routed = _route_around_obstacles((0.0, 1.5), (0.0, -2.5), scene)
+    assert len(routed) >= 2
+    assert any(abs(pt[0]) > 0.95 for pt in routed), f"Expected detour around desk/chair, got {routed}"
+
+    # 2. Floor grasp + stow + continuation walk compiles cleanly through SOMA77 IK
+    plan = SymbolicActionPlan(
+        steps=[
+            SymbolicActionStep(kind="walk_to", target_object="desk", action="walk_around", duration_sec=3.0),
+            SymbolicActionStep(kind="grasp", target_object="banknote", hand="right", grip_family="pinch", duration_sec=2.5),
+            SymbolicActionStep(kind="stow", target_object="banknote", hand="right", target_zone="at_waist", duration_sec=2.0),
+            SymbolicActionStep(kind="walk_to", target_object=None, action="walk_forward", duration_sec=2.5),
+        ]
+    )
+    req = PlanRequest(instruction="Walk around table, pick up banknote, put in pocket, continue walking", scene=scene)
+    kimodo_req, sparse_count = compile_symbolic_plan_to_kimodo(plan, scene, req)
+    assert sparse_count >= 5
+    assert kimodo_req.constraints is not None
+    assert len(kimodo_req.constraints.full_body_keyframes) == 1
+    assert kimodo_req.constraints.full_body_keyframes[0].pelvis_pos[1] == 0.5
+    assert any(ev.type == "release" and ev.action == "stow_pocket" for ev in kimodo_req.interaction_events)
+
+    # Must compile through SOMA77 IK without raising ValueError: unreachable
+    compiled_list, evidence = compile_constraints_to_kimodo(kimodo_req.constraints)
+    assert len(compiled_list) >= 1
+    assert len(evidence) >= 1
+
+
+

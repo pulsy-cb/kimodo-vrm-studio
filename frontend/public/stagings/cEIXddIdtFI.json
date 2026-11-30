@@ -4,12 +4,12 @@
   "fps": 24,
   "durationFrames": 849,
   "castFallback": {
-    "CHAR_JASON": "/models/polyfork/leo.glb",
-    "CHAR_PROVISEUR": "/models/polyfork/owner.glb",
-    "CHAR_SOEUR": "/models/polyfork/emma.glb",
-    "CHAR_PROFESSEUR": "/models/polyfork/owner.glb",
-    "CHAR_AGENT_SECURITE_1": "/models/polyfork/sarah.glb",
-    "CHAR_AGENT_SECURITE_2": "/models/polyfork/leo.glb"
+    "CHAR_JASON": "/models/VRM1_Constraint_Twist_Sample.vrm",
+    "CHAR_PROVISEUR": "/models/Seed-san.vrm",
+    "CHAR_SOEUR": "/models/Seed-san.vrm",
+    "CHAR_PROFESSEUR": "/models/VRM1_Constraint_Twist_Sample.vrm",
+    "CHAR_AGENT_SECURITE_1": "/models/VRM1_Constraint_Twist_Sample.vrm",
+    "CHAR_AGENT_SECURITE_2": "/models/Seed-san.vrm"
   },
   "narrationSegments": [
     { "start": 0.0, "end": 4.3, "text": "Ce lycéen clone les badges sécurisés de ses profs jusqu'au dernier avertissement." },

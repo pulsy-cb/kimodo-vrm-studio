@@ -32,7 +32,6 @@ import {
 } from "./specializedSolvers";
 import { buildAvatarInteractionProfile } from "./avatarInteractionProfile";
 import * as interactionApi from "./interactionApi";
-import * as rigAdapter from "./rigAdapter";
 import { isStudioShowcaseMode, StudioLiveShowcaseController } from "./studioLiveShowcase";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BUILTIN_OBJECT_PROFILES } from "./interactableObjectProfile";
@@ -225,6 +224,9 @@ async function bootstrapStudio(): Promise<void> {
   const gizmoTargetSelect = document.getElementById("gizmo-target-select") as HTMLSelectElement;
   const gizmoCoordsReadout = document.getElementById("gizmo-coords-readout") as HTMLElement;
   const genModelSelect = document.getElementById("gen-model-select") as HTMLSelectElement;
+  const plannerInstructionInput = document.getElementById("planner-instruction-input") as HTMLInputElement | null;
+  const btnPlanLlm = document.getElementById("btn-plan-llm") as HTMLButtonElement | null;
+  const btnPlanAndRun = document.getElementById("btn-plan-and-run") as HTMLButtonElement | null;
   const genPromptInput = document.getElementById("gen-prompt-input") as HTMLTextAreaElement;
   const genStepsInput = document.getElementById("gen-steps-input") as HTMLInputElement;
   const genCfgInput = document.getElementById("gen-cfg-input") as HTMLInputElement;
@@ -950,8 +952,76 @@ async function bootstrapStudio(): Promise<void> {
     }
   }
 
+  let plannedCloudPayload: Record<string, unknown> | null = null;
+
+  genPromptInput.addEventListener("input", () => {
+    plannedCloudPayload = null;
+  });
+
+  scenarioSelect.addEventListener("change", () => {
+    plannedCloudPayload = null;
+  });
+
+  const runAutonomousPlan = async (): Promise<boolean> => {
+    const instruction = plannerInstructionInput?.value.trim() || "";
+    if (!instruction) {
+      jobLogBox.textContent = "Entrez une instruction pour le planificateur autonome.";
+      return false;
+    }
+    const avatarPos = slotA.vrm ? slotA.vrm.scene.position.toArray() : [0, 0, 1.5];
+    const avatarYaw = slotA.vrm ? slotA.vrm.scene.rotation.y : Math.PI;
+    jobLogBox.textContent = `[Planner] Planification en cours pour: "${instruction}"...`;
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/v1/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction,
+          model_variant: genModelSelect.value === "smplx" ? "smplx" : "soma",
+          diffusion_steps: Number(genStepsInput.value) || 100,
+          cfg_weight: Number(genCfgInput.value) || 2.0,
+          seed: Number(genSeedInput.value) || 42,
+          scene: {
+            avatar_position: avatarPos,
+            avatar_yaw: avatarYaw,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        jobLogBox.textContent = `[Planner HTTP ${res.status}] ${JSON.stringify(data.detail || data, null, 2)}`;
+        return false;
+      }
+      plannedCloudPayload = data.kimodo_request as Record<string, unknown>;
+      genPromptInput.value = JSON.stringify(data.kimodo_request.segments, null, 2);
+      const stepsSummary = (data.symbolic_plan?.steps || [])
+        .map((s: { kind: string; target_object?: string; duration_sec: number }) =>
+          `${s.kind}${s.target_object ? `(${s.target_object})` : ""}[${s.duration_sec}s]`,
+        )
+        .join(" → ");
+      jobLogBox.textContent =
+        `[Planner:${data.planner_source}${data.llm_model ? ` ${data.llm_model} ${data.llm_latency_ms}ms` : ""}] ` +
+        `${stepsSummary}\nKeyframes éparses: ${data.sparse_keyframe_count} · Segments: ${data.kimodo_request.segments.length}`;
+      return true;
+    } catch (err) {
+      jobLogBox.textContent = `[Planner Erreur réseau] ${err}`;
+      return false;
+    }
+  };
+
+  btnPlanLlm?.addEventListener("click", () => {
+    void runAutonomousPlan();
+  });
+
+  btnPlanAndRun?.addEventListener("click", async () => {
+    const ok = await runAutonomousPlan();
+    if (ok) {
+      btnGenerateCloud.click();
+    }
+  });
+
   btnGenerateCloud.addEventListener("click", async () => {
-    const payload = buildCloudGenerationPayload();
+    const payload = plannedCloudPayload ?? buildCloudGenerationPayload();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const manualTok = apiTokenInput.value.trim();
     if (manualTok) {
@@ -983,6 +1053,7 @@ async function bootstrapStudio(): Promise<void> {
           totalFrames = vrmJson.metadata.n_frames;
           timelineSlider.max = String(totalFrames - 1);
           retargeter.rebuildTrajectoryLine(slotA);
+          setV2InteractionMode("auto_scenario");
           evaluateFrame(0);
           isPlaying = true;
           btnPlayPause.textContent = "Pause";
@@ -1010,11 +1081,28 @@ async function bootstrapStudio(): Promise<void> {
         swaggerLink.href = manifest.swagger_url;
       }
       await loadScenario(manifest.scenarios[0].scenario_id, "vrm_json");
-      const urlProject = new URLSearchParams(window.location.search).get("project");
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlProject = urlParams.get("project");
+      const urlMotion = urlParams.get("motion");
       if (urlProject) {
         setV2InteractionMode("studio_project_cEIXddIdtFI_short");
         isPlaying = true;
         btnPlayPause.textContent = "Pause";
+      } else if (urlMotion && urlMotion.startsWith("/test_outputs/")) {
+        const mRes = await fetch(urlMotion);
+        if (mRes.ok) {
+          const vrmJson = (await mRes.json()) as VrmMotionData;
+          slotA.motion = vrmJson;
+          totalFrames = vrmJson.metadata.n_frames;
+          timelineSlider.max = String(totalFrames - 1);
+          retargeter.rebuildTrajectoryLine(slotA);
+          setV2InteractionMode("auto_scenario");
+          currentFrameFloat = 0;
+          evaluateFrame(0);
+          isPlaying = true;
+          btnPlayPause.textContent = "Pause";
+          jobLogBox.textContent = `[Planner Demo] Chargé ${urlMotion} (${totalFrames} frames)`;
+        }
       }
     }
   } catch (err) {
@@ -1152,7 +1240,7 @@ async function bootstrapStudio(): Promise<void> {
       phalangeDebugVisualizer,
       pluggableGraspGenerator: getPluggableGraspGenerator(),
       interactionApi,
-      rigAdapter,
+      loadVrmAvatar,
       GLTFLoader,
       v2Api: {
         solveSingleHandObjectInteraction,

@@ -2,8 +2,7 @@
  * Adapter, Set Anchor Extractor, Surface Auto-Placer & Case 32 Full 3-Scene Solver for `slop-newyork`.
  *
  * Bridges the `kimodo-vrm-studio` interaction solver (`InteractionSession`) with `slop-newyork`:
- * 1. Works identically on Polyfork 31-bone Mixamo rigs (`front-desk-clerk-99f0c2.glb` Sarah, `student-in-a-hoodie-7c8223.glb` Léo,
- *    `teen-player-37865e.glb` Emma, `skate-shop-owner-137ca9.glb`) AND VRM 0.0 / 1.0 avatars (`Seed-san.vrm`, `Twist.vrm`).
+ * 1. Works on VRM 0.0 / 1.0 avatars (`Seed-san.vrm`, `VRM1_Constraint_Twist_Sample.vrm`, or any user-supplied VRM).
  * 2. Provides native profiles and procedural builders matching `slop-newyork`'s props (`smartphone`, `controller`,
  *    `keyboard`, `mouse`, `headset`, `monitor`) in `studio/runtime/interactions.mjs`.
  * 3. Extracts structured 3D attachment points (`surface`, `sit`, `sleep`, `doorway`, `sidewalk`) from any populated
@@ -467,7 +466,7 @@ export function createSlopMonitorProp(): THREE.Group {
 }
 
 // ============================================================================
-// 2. LOWER-BODY, POSTURE & GAIT SOLVER FOR POLYFORK & VRM ("standing" | "seated" | "crossleg" | "sleep")
+// 2. LOWER-BODY, POSTURE & GAIT SOLVER FOR VRM ("standing" | "seated" | "crossleg" | "sleep")
 // ============================================================================
 
 export type StudioPostureKind = "standing" | "seated" | "crossleg" | "sleep";
@@ -480,12 +479,12 @@ function solveTwoBoneNormalizedLeg(
   avatarForwardWorld: THREE.Vector3,
 ): number {
   const pfx = side === "left" ? "left" : "right";
-  const uLeg = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperLeg` as VRMHumanBoneName);
-  const lLeg = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerLeg` as VRMHumanBoneName);
-  const foot = session.host.humanoid.getNormalizedBoneNode(`${pfx}Foot` as VRMHumanBoneName);
+  const uLeg = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}UpperLeg` as VRMHumanBoneName);
+  const lLeg = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}LowerLeg` as VRMHumanBoneName);
+  const foot = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}Foot` as VRMHumanBoneName);
   if (!uLeg || !lLeg || !foot) return 0;
 
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.updateMatrixWorld(true);
   const pHip = uLeg.getWorldPosition(new THREE.Vector3());
   const pKnee = lLeg.getWorldPosition(new THREE.Vector3());
   const pAnkle = foot.getWorldPosition(new THREE.Vector3());
@@ -537,7 +536,7 @@ function solveTwoBoneNormalizedLeg(
 
 /**
  * Apply `"standing"`, `"seated"` (chair/desk), `"crossleg"` (floor/rug), or `"sleep"` (bed/mattress) posture
- * to EITHER a Polyfork rig OR a VRM avatar.
+ * to a VRM avatar.
  */
 export function applyStudioPosture(
   session: InteractionSession,
@@ -549,13 +548,13 @@ export function applyStudioPosture(
     torsoEulerRad?: [number, number, number];
   } = {},
 ): void {
-  const hips = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
-  const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
-  const head = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+  const hips = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spine = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const head = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
   if (!hips) return;
 
-  session.host.scene.updateMatrixWorld(true);
-  const rootWorldPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  session.vrm.scene.updateMatrixWorld(true);
+  const rootWorldPos = session.vrm.scene.getWorldPosition(new THREE.Vector3());
   const groundY = rootWorldPos.y;
   const frame = getAvatarFrameWorld(session.vrm);
   const hipsWorldNow = hips.getWorldPosition(new THREE.Vector3());
@@ -583,7 +582,7 @@ export function applyStudioPosture(
     const qSupine = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), desiredTorsoAxis);
     const qHipsTarget = qSupine.multiply(qHipsWorld).normalize();
     worldToLocalQuaternion(hips, qHipsTarget, hips.quaternion);
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.updateMatrixWorld(true);
 
     // Slightly prop the head on the pillow (`+0.20 rad` forward pitch toward the chest)
     if (head) {
@@ -598,9 +597,9 @@ export function applyStudioPosture(
       ["left", -1],
       ["right", 1],
     ] as const) {
-      const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
-      const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
-      const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+      const uArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+      const lArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+      const hand = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
       if (!uArm || !lArm || !hand) continue;
       const pSh = uArm.getWorldPosition(new THREE.Vector3());
       const pEl = lArm.getWorldPosition(new THREE.Vector3());
@@ -631,7 +630,7 @@ export function applyStudioPosture(
       lArm.updateMatrixWorld(true);
     }
 
-    session.host.update(0);
+    session.vrm.update(0);
     return;
   }
 
@@ -640,7 +639,7 @@ export function applyStudioPosture(
     const desiredHipsWorldY = seatY + session.profile.data.bodySurfaceOffsets.gluteInferiorOffsetM;
     const deltaY = desiredHipsWorldY - hipsWorldNow.y;
     hips.position.y += deltaY;
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.updateMatrixWorld(true);
 
     const soleY = groundY + Math.max(0.06, session.profile.data.bodySurfaceOffsets.soleThicknessM);
     for (const [side, sign] of [
@@ -664,7 +663,7 @@ export function applyStudioPosture(
     const desiredHipsWorldY = groundY + 0.17;
     const deltaY = desiredHipsWorldY - hipsWorldNow.y;
     hips.position.y += deltaY;
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.updateMatrixWorld(true);
 
     const leftFootTarget = rootWorldPos
       .clone()
@@ -701,14 +700,14 @@ export function applyStudioPosture(
 
   // Relax any horizontal T-pose arms (`curUpperDir.y > -0.60`) to a natural idle side posture
   // so non-active arms never stick out horizontally during single-hand or handover interactions!
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.updateMatrixWorld(true);
   for (const [pfx, sign] of [
     ["left", -1],
     ["right", 1],
   ] as const) {
-    const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
-    const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
-    const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+    const uArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+    const lArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+    const hand = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
     if (!uArm || !lArm || !hand) continue;
     const pSh = uArm.getWorldPosition(new THREE.Vector3());
     const pEl = lArm.getWorldPosition(new THREE.Vector3());
@@ -741,7 +740,7 @@ export function applyStudioPosture(
     }
   }
 
-  session.host.update(0);
+  session.vrm.update(0);
 }
 
 /**
@@ -762,18 +761,18 @@ export function applyStudioWalkingGait(
   const strideScale = THREE.MathUtils.clamp(options.strideScale ?? 1.0, 0, 1.25);
 
   session.resetPose();
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.updateMatrixWorld(true);
 
-  const hips = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
-  const spine = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
-  const rootWorldPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const hips = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
+  const spine = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Spine);
+  const rootWorldPos = session.vrm.scene.getWorldPosition(new THREE.Vector3());
   const groundY = rootWorldPos.y;
   const frame = getAvatarFrameWorld(session.vrm);
 
   if (hips) {
     const bobY = Math.abs(Math.sin(phaseRad)) * 0.022 * strideScale;
     hips.position.y += bobY;
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.updateMatrixWorld(true);
   }
   if (spine) {
     const yawTwist = Math.sin(phaseRad) * 0.055 * strideScale;
@@ -808,9 +807,9 @@ export function applyStudioWalkingGait(
     ["left", -1, phaseRad + Math.PI],
     ["right", 1, phaseRad],
   ] as const) {
-    const uArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
-    const lArm = session.host.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
-    const hand = session.host.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
+    const uArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}UpperArm` as VRMHumanBoneName);
+    const lArm = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}LowerArm` as VRMHumanBoneName);
+    const hand = session.vrm.humanoid.getNormalizedBoneNode(`${pfx}Hand` as VRMHumanBoneName);
     if (!uArm || !lArm || !hand) continue;
 
     const swingFwd = Math.sin(armPhase) * 0.28 * strideScale;
@@ -844,14 +843,14 @@ export function applyStudioWalkingGait(
     lArm.updateMatrixWorld(true);
   }
 
-  session.host.update(0);
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.update(0);
+  session.vrm.scene.updateMatrixWorld(true);
   enforceAnatomicalPostureNaturalness(session.vrm);
   return session;
 }
 
 /**
- * Place an avatar (Polyfork or VRM) directly onto a `sit` or `sleep` posture anchor from `extractStudioSetAnchors(set).postureAnchors`.
+ * Place a VRM avatar directly onto a `sit` or `sleep` posture anchor from `extractStudioSetAnchors(set).postureAnchors`.
  */
 export function placeOnStudioPostureAnchor(
   sessionOrAvatar: InteractionSession | AvatarInput,
@@ -874,9 +873,9 @@ export function placeOnStudioPostureAnchor(
   const appliedPosture: StudioPostureKind = postureAnchor.action === "sleep" ? "sleep" : "seated";
 
   session.resetPose();
-  session.host.scene.position.copy(actorPos);
-  session.host.scene.rotation.set(0, postureAnchor.heading, 0);
-  session.host.scene.updateMatrixWorld(true);
+  session.vrm.scene.position.copy(actorPos);
+  session.vrm.scene.rotation.set(0, postureAnchor.heading, 0);
+  session.vrm.scene.updateMatrixWorld(true);
 
   applyStudioPosture(session, appliedPosture, {
     seatSurfaceYM: postureAnchor.position[1],
@@ -1079,7 +1078,7 @@ export interface PlaceAndSolveOnSurfaceResult {
 }
 
 /**
- * Automatically place an avatar (Polyfork or VRM) and an interactable object at any `StudioSurfaceAnchor`
+ * Automatically place a VRM avatar and an interactable object at any `StudioSurfaceAnchor`
  * (`desk`, `coffee_table`, `dining_table`, `bedside`, `counter`, `media_unit`) and solve the requested interaction!
  */
 export function placeAndSolveOnStudioSurface(req: PlaceAndSolveOnSurfaceRequest): PlaceAndSolveOnSurfaceResult {
@@ -1139,8 +1138,8 @@ export function placeAndSolveOnStudioSurface(req: PlaceAndSolveOnSurfaceRequest)
   }
 
   // Position and orient the avatar root in world space
-  session.host.scene.position.copy(actorPos);
-  session.host.scene.rotation.set(0, actorHeading, 0);
+  session.vrm.scene.position.copy(actorPos);
+  session.vrm.scene.rotation.set(0, actorHeading, 0);
   session.resetPose();
   applyStudioPosture(session, posture, { seatSurfaceYM: seatSurfaceY });
 
@@ -1425,9 +1424,9 @@ export function solveStudioNavigationAndInteractionFrame(
     const distanceTraveledM = uSmooth * route.totalLengthM;
     const sampled = sampleStudioNavigationRoute(route, distanceTraveledM);
 
-    session.host.scene.position.copy(sampled.position);
-    session.host.scene.rotation.set(0, sampled.headingRad, 0);
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.position.copy(sampled.position);
+    session.vrm.scene.rotation.set(0, sampled.headingRad, 0);
+    session.vrm.scene.updateMatrixWorld(true);
 
     const envelope = Math.sin(uRaw * Math.PI);
     const strideScale = THREE.MathUtils.clamp(0.35 + 0.65 * envelope, 0.25, 1.0);
@@ -1455,9 +1454,9 @@ export function solveStudioNavigationAndInteractionFrame(
     const heading = THREE.MathUtils.lerp(endWalkSample.headingRad, route.finalActorHeadingRad, t);
 
     session.resetPose();
-    session.host.scene.position.copy(route.finalActorPosition);
-    session.host.scene.rotation.set(0, heading, 0);
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.scene.position.copy(route.finalActorPosition);
+    session.vrm.scene.rotation.set(0, heading, 0);
+    session.vrm.scene.updateMatrixWorld(true);
 
     const appliedPosture: StudioPostureKind = t >= 0.5 ? route.finalPosture : "standing";
     const blendedSeatY =
@@ -1531,7 +1530,7 @@ export interface PlaceAndSolveCounterHandoverResult {
 }
 
 /**
- * Automatically place two avatars (Donor & Receiver, Polyfork or VRM) face-to-face on opposite sides
+ * Automatically place two VRM avatars (Donor & Receiver) face-to-face on opposite sides
  * of a counter or table (`reception-desk`, `servery-counter`, `kitchen-island`, `dining-table`) and
  * solve a bilateral object handover (`pass_to_peer`) across the surface!
  */
@@ -1585,15 +1584,15 @@ export function placeAndSolveCounterHandover(
   const receiverHeading = Math.atan2(approachDir.x, approachDir.z);
 
   donorSession.resetPose();
-  donorSession.host.scene.position.copy(donorWorldPosition);
-  donorSession.host.scene.rotation.set(0, donorHeading, 0);
-  donorSession.host.scene.updateMatrixWorld(true);
+  donorSession.vrm.scene.position.copy(donorWorldPosition);
+  donorSession.vrm.scene.rotation.set(0, donorHeading, 0);
+  donorSession.vrm.scene.updateMatrixWorld(true);
   applyStudioPosture(donorSession, "standing");
 
   receiverSession.resetPose();
-  receiverSession.host.scene.position.copy(receiverWorldPosition);
-  receiverSession.host.scene.rotation.set(0, receiverHeading, 0);
-  receiverSession.host.scene.updateMatrixWorld(true);
+  receiverSession.vrm.scene.position.copy(receiverWorldPosition);
+  receiverSession.vrm.scene.rotation.set(0, receiverHeading, 0);
+  receiverSession.vrm.scene.updateMatrixWorld(true);
   applyStudioPosture(receiverSession, "standing");
 
   const halfHeight = prof.objectId === "slop_smartphone" ? prof.dimensionsM[2] * 0.5 : prof.dimensionsM[1] * 0.5;
@@ -1661,7 +1660,7 @@ export interface Case32PhoneSolveOptions {
 
 /**
  * Scene 1 of Case 32: Sarah's smartphone interaction in `rennrat-house-1-interior` (`Salon familial lavande`).
- * Works on EITHER Polyfork (`front-desk-clerk-99f0c2.glb`) OR VRM (`Twist.vrm` / `Seed-san.vrm`).
+ * Works on any VRM avatar (`VRM1_Constraint_Twist_Sample.vrm` / `Seed-san.vrm`).
  */
 export function solveCase32PhoneFrame(
   sessionOrAvatar: InteractionSession | AvatarInput,
@@ -1677,8 +1676,8 @@ export function solveCase32PhoneFrame(
   const mode = options.mode ?? "entry_held";
   const hand = options.hand ?? "right";
 
-  const hipsNode = session.host.humanoid.getNormalizedBoneNode("hips" as never);
-  const headNode = session.host.humanoid.getNormalizedBoneNode("head" as never);
+  const hipsNode = session.vrm.humanoid.getNormalizedBoneNode("hips" as never);
+  const headNode = session.vrm.humanoid.getNormalizedBoneNode("head" as never);
   const hipsPos = new THREE.Vector3(0, 0.92, 0);
   const headQuat = new THREE.Quaternion();
   if (hipsNode) hipsNode.getWorldPosition(hipsPos);
@@ -1767,8 +1766,8 @@ export function solveCase32LeoDeskFrame(
       ? sessionOrAvatar
       : new InteractionSession(sessionOrAvatar);
 
-  session.host.scene.updateMatrixWorld(true);
-  const rootPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  session.vrm.scene.updateMatrixWorld(true);
+  const rootPos = session.vrm.scene.getWorldPosition(new THREE.Vector3());
   const seatY = options.seatSurfaceYM ?? rootPos.y + 0.46;
 
   // Narrative head & torso angles from `resolve32.mjs` lines 54-79
@@ -1815,7 +1814,7 @@ export function solveCase32LeoDeskFrame(
   props.mouse.updateMatrixWorld(true);
 
   // Attach headset to Léo's Head bone and articulate the `boom` microphone hinge (`frames 65..129`)
-  const headNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+  const headNode = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
   const headPos = new THREE.Vector3();
   const headQuat = new THREE.Quaternion();
   if (headNode) {
@@ -1850,8 +1849,8 @@ export function solveCase32LeoDeskFrame(
     timing: CASE32_ENTRY_HELD_TIMING_WINDOW,
   });
 
-  const leftHandNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
-  const rightHandNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
+  const leftHandNode = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftHand);
+  const rightHandNode = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightHand);
   const leftHomeWorld = new THREE.Vector3(-0.12, 0.028, 0.05).applyQuaternion(kbQuat).add(kbPos);
   const rightHomeWorld = new THREE.Vector3(0.12, 0.028, 0.05).applyQuaternion(kbQuat).add(kbPos);
 
@@ -1884,8 +1883,8 @@ export function solveCase32LeoDeskFrame(
       1.0,
     );
     applyAnatomicalFingerCurl(session.vrm, session.rightBasis, GRIP_FAMILY_TEMPLATES.keystroke, 0.85);
-    session.host.update(0);
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.update(0);
+    session.vrm.scene.updateMatrixWorld(true);
   } else if (frame <= 192) {
     phase = "headset_mic_order";
     // Smoothly reach from keyboard up to the headset microphone boom tip (`frames 65..85`), hold (`85..175`), lower (`175..192`)
@@ -1911,9 +1910,8 @@ export function solveCase32LeoDeskFrame(
 
     const desiredDistal = avatarFrame.up
       .clone()
-      .multiplyScalar(0.85)
-      .addScaledVector(avatarFrame.right, -0.35)
-      .addScaledVector(avatarFrame.forward, 0.38)
+      .multiplyScalar(0.92)
+      .addScaledVector(avatarFrame.right, -0.38)
       .normalize();
     const desiredPalmNormal = avatarFrame.right.clone().negate();
 
@@ -1928,8 +1926,8 @@ export function solveCase32LeoDeskFrame(
       1.0,
     );
     applyAnatomicalFingerCurl(session.vrm, session.rightBasis, GRIP_FAMILY_TEMPLATES.pinch, micWeight);
-    session.host.update(0);
-    session.host.scene.updateMatrixWorld(true);
+    session.vrm.update(0);
+    session.vrm.scene.updateMatrixWorld(true);
   }
 
   enforceAnatomicalPostureNaturalness(session.vrm);
@@ -1966,7 +1964,7 @@ export interface Case32EmmaProps {
 /**
  * Scene 3 of Case 32: Emma seated cross-legged on the rug in `herytstory-house-1-interior` (`Suite aux boiseries claires`, `184` frames @ 24fps)
  * playing two-handed on `controller` (`play_two_hands`) with `headset`.
- * Works on EITHER Polyfork (`teen-player-37865e.glb`) OR VRM (`Twist.vrm` / `Seed-san.vrm`).
+ * Works on any VRM avatar (`VRM1_Constraint_Twist_Sample.vrm` / `Seed-san.vrm`).
  */
 export function solveCase32EmmaGamingFrame(
   sessionOrAvatar: InteractionSession | AvatarInput,
@@ -2002,7 +2000,7 @@ export function solveCase32EmmaGamingFrame(
   });
 
   if (props.headset) {
-    const headNode = session.host.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
+    const headNode = session.vrm.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Head);
     if (headNode) {
       const headPos = headNode.getWorldPosition(new THREE.Vector3());
       const headQuat = headNode.getWorldQuaternion(new THREE.Quaternion());
@@ -2013,7 +2011,7 @@ export function solveCase32EmmaGamingFrame(
   }
 
   const avatarFrame = getAvatarFrameWorld(session.vrm);
-  const rootPos = session.host.scene.getWorldPosition(new THREE.Vector3());
+  const rootPos = session.vrm.scene.getWorldPosition(new THREE.Vector3());
   const restPosition = rootPos
     .clone()
     .addScaledVector(avatarFrame.forward, 0.34)

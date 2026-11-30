@@ -2,7 +2,7 @@
  * End-to-End Verification of the `herytstory` Studio Site (`Herytstory · East Village Gardens`, Project 41,
  * Manhattan world coordinates `X: [1289, 1501], Z: [2623, 2767], laneZ = 2686, FLOOR = 0.24m`):
  *
- * Tests all 3 visitable/furnished buildings in `herytstory` on BOTH Polyfork GLBs and VRM avatars:
+ * Tests all 3 visitable/furnished buildings in `herytstory` on VRM avatars (`Seed-san.vrm` & `VRM1_Constraint_Twist_Sample.vrm`):
  * 1. `herytstory-house-1` (`[1305, 0.24, 2669]`, `11×11 m`, `rotation: 0`):
  *    - `Séjour ouvert et cuisine intégrée` (`openLiving`): `kitchen-island-47f4c8` (`counter`), `coffee-table-acc698` (`coffee_table`).
  *    - `Suite aux boiseries claires` (`bedroom`): Emma cross-legged controller gameplay (`solveCase32EmmaGamingFrame`).
@@ -20,27 +20,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 
-const SLOP_DIR = `${process.env.HOME}/Musique/slop-newyork`;
-const CLERK_GLB = fs.existsSync(`${SLOP_DIR}/.local/npc-polyfork/front-desk-clerk-99f0c2.glb`)
-  ? `${SLOP_DIR}/.local/npc-polyfork/front-desk-clerk-99f0c2.glb`
-  : `${SLOP_DIR}/.local/polyfork/front-desk-clerk.glb`;
-const OWNER_GLB = fs.existsSync(`${SLOP_DIR}/.local/npc-polyfork/skate-shop-owner-137ca9.glb`)
-  ? `${SLOP_DIR}/.local/npc-polyfork/skate-shop-owner-137ca9.glb`
-  : CLERK_GLB;
-const EMMA_GLB = fs.existsSync(`${SLOP_DIR}/.local/npc-polyfork/teen-player-37865e.glb`)
-  ? `${SLOP_DIR}/.local/npc-polyfork/teen-player-37865e.glb`
-  : CLERK_GLB;
-
-if (!fs.existsSync(CLERK_GLB)) {
-  console.log(`[herytstory-test] SKIP: ${CLERK_GLB} not found`);
-  process.exit(0);
-}
-
-const clerkB64 = fs.readFileSync(CLERK_GLB).toString("base64");
-const ownerB64 = fs.readFileSync(OWNER_GLB).toString("base64");
-const emmaB64 = fs.readFileSync(EMMA_GLB).toString("base64");
-
 const browser = await chromium.launch({
+  ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
   headless: true,
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"],
 });
@@ -52,9 +33,9 @@ await page.goto(process.env.STUDIO_URL || "http://127.0.0.1:5192", { waitUntil: 
 await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 45000 });
 
 const report = await page.evaluate(
-  async ({ clerkB64, ownerB64, emmaB64 }) => {
+  async () => {
     window.__KIMODO_STUDIO__.setPlaying(false);
-    const { THREE, scene, camera, renderer, slotA, slotB, GLTFLoader, interactionApi: api } =
+    const { THREE, scene, camera, renderer, slotA, slotB, loadVrmAvatar, interactionApi: api } =
       window.__KIMODO_STUDIO__._debug;
 
     const vrmA = slotA.vrm;
@@ -62,26 +43,14 @@ const report = await page.evaluate(
     vrmA.scene.visible = true;
     if (vrmB?.scene) vrmB.scene.visible = false;
 
-    const loader = new GLTFLoader();
-    const parseGlb = async (b64) => {
-      const gltf = await loader.parseAsync(
-        Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer,
-        "",
-      );
-      gltf.scene.traverse((o) => {
-        if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-      });
-      return gltf.scene;
-    };
+    const { vrm: clerkVrm } = await loadVrmAvatar("/models/Seed-san.vrm");
+    const { vrm: ownerVrm } = await loadVrmAvatar("/models/Seed-san.vrm", 0xf59e0b);
+    const { vrm: emmaVrm } = await loadVrmAvatar("/models/Seed-san.vrm", 0xa855f7);
+    scene.add(clerkVrm.scene, ownerVrm.scene, emmaVrm.scene);
 
-    const clerkRoot = await parseGlb(clerkB64);
-    const ownerRoot = await parseGlb(ownerB64);
-    const emmaRoot = await parseGlb(emmaB64);
-    scene.add(clerkRoot, ownerRoot, emmaRoot);
-
-    const sessionClerk = new api.InteractionSession(clerkRoot, "poly_clerk", "Clerk");
-    const sessionOwner = new api.InteractionSession(ownerRoot, "poly_owner", "Owner");
-    const sessionEmma = new api.InteractionSession(emmaRoot, "poly_emma", "Emma");
+    const sessionClerk = new api.InteractionSession(clerkVrm, "vrm_clerk", "Clerk");
+    const sessionOwner = new api.InteractionSession(ownerVrm, "vrm_owner", "Owner");
+    const sessionEmma = new api.InteractionSession(emmaVrm, "vrm_emma", "Emma");
     const sessionVrmA = new api.InteractionSession(vrmA, "vrm_a", "VRM_A");
 
     const FLOOR = 0.24;
@@ -211,7 +180,7 @@ const report = await page.evaluate(
     const catReception = api.extractStudioSetAnchors(reception);
 
     // Test every single surface anchor across `herytstory-house-1`, `herytstory-house-2`, and `shared-reception`
-    // on BOTH Polyfork (`sessionOwner` / `sessionClerk`) AND VRM (`sessionVrmA`)!
+    // on BOTH Seed-san (`sessionOwner` / `sessionClerk`) AND Twist (`sessionVrmA`) VRM avatars!
     const testProp = api.createSlopSmartphoneProp();
     scene.add(testProp);
 
@@ -224,12 +193,12 @@ const report = await page.evaluate(
       dining_table: { profile: "water_bottle", action: "drink_vessel" },
     };
 
-    const evaluateCatalog = (cat, polySession) => {
+    const evaluateCatalog = (cat, companionSession) => {
       const results = [];
       for (const surf of cat.surfaceAnchors) {
         const spec = actionByKind[surf.kind] || { profile: "slop_smartphone", action: "call_ear" };
-        const resPoly = api.placeAndSolveOnStudioSurface({
-          sessionOrAvatar: polySession,
+        const resComp = api.placeAndSolveOnStudioSurface({
+          sessionOrAvatar: companionSession,
           surfaceAnchor: surf,
           postureAnchors: cat.postureAnchors,
           objectMesh: testProp,
@@ -253,9 +222,9 @@ const report = await page.evaluate(
           room: surf.roomName,
           appliedPosture: resVrm.appliedPosture,
           actorPos: resVrm.actorWorldPosition.toArray().map((x) => Number(x.toFixed(2))),
-          polyFeasible: resPoly.interaction.feasible,
-          polyState: resPoly.interaction.state,
-          polyErrMm: Number(((resPoly.interaction.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
+          compFeasible: resComp.interaction.feasible,
+          compState: resComp.interaction.state,
+          compErrMm: Number(((resComp.interaction.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
           vrmFeasible: resVrm.interaction.feasible,
           vrmState: resVrm.interaction.state,
           vrmErrMm: Number(((resVrm.interaction.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
@@ -271,8 +240,8 @@ const report = await page.evaluate(
 
     // Also test Emma (`solveCase32EmmaGamingFrame`) at her exact world position in `herytstory-house-1` (`Suite aux boiseries claires`)
     const emmaWorldPos = localToWorld(house1, -3.25, -2.75);
-    emmaRoot.position.set(emmaWorldPos.x, FLOOR, emmaWorldPos.z);
-    emmaRoot.rotation.set(0, Math.PI, 0);
+    emmaVrm.scene.position.set(emmaWorldPos.x, FLOOR, emmaWorldPos.z);
+    emmaVrm.scene.rotation.set(0, Math.PI, 0);
     sessionEmma.resetPose();
     const emmaPad = api.createSlopControllerProp();
     const emmaHeadset = api.createSlopHeadsetProp();
@@ -316,7 +285,7 @@ const report = await page.evaluate(
     }
 
     // Compose a visual showcase in `shared-reception` (`Réception` desk at `[1467.88, 0.24, 2720.35]`) for screenshot:
-    // - `clerkRoot` (Polyfork) standing at `reception-desk-3d6913` holding `mug` (`drink_handle`)
+    // - `clerkVrm` standing at `reception-desk-3d6913` holding `mug` (`drink_handle`)
     // - `vrmA` & `vrmB` performing the `sheet` handover right next to the reception desk!
     vrmA.scene.position.set(1466.9, FLOOR, 2719.5);
     vrmA.scene.rotation.set(0, 0, 0);
@@ -368,7 +337,6 @@ const report = await page.evaluate(
       handoverOwners,
     };
   },
-  { clerkB64, ownerB64, emmaB64 },
 );
 
 fs.mkdirSync(".local/generalization", { recursive: true });
@@ -385,11 +353,11 @@ const allSurfaces = [
 assert.equal(allSurfaces.length, 11, "tested all 11 surfaces across herytstory-house-1, herytstory-house-2, and shared-reception");
 
 for (const s of allSurfaces) {
-  assert.equal(s.polyFeasible, true, `${s.surfaceId} (${s.room}) Polyfork feasible`);
+  assert.equal(s.compFeasible, true, `${s.surfaceId} (${s.room}) Seed-san feasible`);
   assert.equal(s.vrmFeasible, true, `${s.surfaceId} (${s.room}) VRM feasible`);
-  assert.equal(s.polyState, "hold_or_use", `${s.surfaceId} Polyfork hold_or_use`);
+  assert.equal(s.compState, "hold_or_use", `${s.surfaceId} Seed-san hold_or_use`);
   assert.equal(s.vrmState, "hold_or_use", `${s.surfaceId} VRM hold_or_use`);
-  assert.ok(s.polyErrMm < 15, `${s.surfaceId} Polyfork anchor error ${s.polyErrMm}mm < 15mm`);
+  assert.ok(s.compErrMm < 15, `${s.surfaceId} Seed-san anchor error ${s.compErrMm}mm < 15mm`);
   assert.ok(s.vrmErrMm < 15, `${s.surfaceId} VRM anchor error ${s.vrmErrMm}mm < 15mm`);
   assert.ok(s.vrmMaxPenMm <= 1.5, `${s.surfaceId} VRM finger penetration ${s.vrmMaxPenMm}mm <= 1.5mm`);
 }

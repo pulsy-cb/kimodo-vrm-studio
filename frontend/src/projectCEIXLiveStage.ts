@@ -5,12 +5,13 @@
  * Driven 100% by declarative JSON files:
  * - `/stagings/<projectId>.json` (sets, story props, VFX animations, actor trajectories, gaze, hand IK & Kimodo interactions)
  * - `/shotlists/<projectId>.json` (fast-paced camera cuts, subject-relative `frame` specs, and real exported city decor `.glb`)
- * - `/casts/<projectId>.json` (resolved Polyfork `.glb` characters per story role)
+ * - `/casts/<projectId>.json` (resolved VRM characters per story role)
  */
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { InteractionSession } from "./interactionApi";
+import { loadVrmAvatar } from "./retargeter";
 import type { ShortCutDefinition } from "./studioShortDirector";
 import {
   buildStagingRuntime,
@@ -168,16 +169,13 @@ export class ProjectCEIXLiveStage {
     const pid = this.projectId;
     const loader = new GLTFLoader();
 
-    const loadPolyActor = async (url: string, scale = 1): Promise<StagingLoadedActor> => {
-      const gltf = await loader.loadAsync(url);
-      gltf.scene.traverse((o) => {
-        if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-      });
-      gltf.scene.scale.setScalar(scale);
-      this.root.add(gltf.scene);
+    const loadVrmActor = async (url: string, scale = 1, tint?: number): Promise<StagingLoadedActor> => {
+      const { vrm } = await loadVrmAvatar(url, tint);
+      vrm.scene.scale.setScalar(scale);
+      this.root.add(vrm.scene);
       return {
-        root: gltf.scene,
-        session: new InteractionSession(gltf.scene),
+        root: vrm.scene,
+        session: new InteractionSession(vrm),
       };
     };
 
@@ -199,16 +197,16 @@ export class ProjectCEIXLiveStage {
           for (const tr of sc.actors) actorIds.add(tr.actorId);
         }
 
-        const castMap = (castDoc?.characters ?? {}) as Record<string, { glb: string; scale?: number }>;
+        const castMap = (castDoc?.characters ?? {}) as Record<string, { vrm?: string; scale?: number; tint?: number }>;
         const fallbackMap = this.stagingDoc.castFallback ?? {};
 
         const loadedActors: Record<string, StagingLoadedActor> = {};
         await Promise.all(
           [...actorIds].map(async (actorId) => {
             const entry = castMap[actorId];
-            const glbUrl = entry?.glb ?? fallbackMap[actorId] ?? "/models/polyfork/leo.glb";
+            const vrmUrl = entry?.vrm ?? fallbackMap[actorId] ?? "/models/VRM1_Constraint_Twist_Sample.vrm";
             const scale = entry?.scale ?? 1;
-            loadedActors[actorId] = await loadPolyActor(glbUrl, scale);
+            loadedActors[actorId] = await loadVrmActor(vrmUrl, scale, entry?.tint);
           }),
         );
 
@@ -260,7 +258,7 @@ export class ProjectCEIXLiveStage {
 
     if (!this.ensureProjectLoaded() || !this.runtime || !this.stagingDoc) {
       return {
-        summary: `Chargement du projet ${this.projectId} (décors, acteurs Polyfork, staging JSON)...`,
+        summary: `Chargement du projet ${this.projectId} (décors, acteurs VRM, staging JSON)...`,
         cutLabel: "",
         allNatural: true,
       };

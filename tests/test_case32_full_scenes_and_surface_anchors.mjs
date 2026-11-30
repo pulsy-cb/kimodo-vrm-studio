@@ -1,8 +1,8 @@
 /**
  * End-to-End Verification of:
  * 1. Project 32 (Case 32) Scenes 2 (Léo PC Desk / Keyboard / Mouse / Articulated Headset Mic)
- *    & Scene 3 (Emma Cross-Legged / Two-Hand Controller / Headset) on BOTH Polyfork (`student-in-a-hoodie-7c8223.glb`,
- *    `teen-player-37865e.glb`) AND VRM (`VRM1_Constraint_Twist_Sample.vrm`).
+ *    & Scene 3 (Emma Cross-Legged / Two-Hand Controller / Headset) on BOTH VRM avatars (`Seed-san.vrm` AND
+ *    `VRM1_Constraint_Twist_Sample.vrm`).
  * 2. Automatic Character + Object Placement & Interaction on `slop-newyork` Set `surfaceAnchors`
  *    (`placeAndSolveOnStudioSurface`) across `coffee_table`, `desk` (with nearby `sit` chair), `dining_table`, and `bedside`.
  */
@@ -10,23 +10,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 
-const SLOP_DIR = `${process.env.HOME}/Musique/slop-newyork`;
-const LEO_GLB = fs.existsSync(`${SLOP_DIR}/.local/npc-polyfork/student-in-a-hoodie-7c8223.glb`)
-  ? `${SLOP_DIR}/.local/npc-polyfork/student-in-a-hoodie-7c8223.glb`
-  : `${SLOP_DIR}/.local/polyfork/student-in-a-hoodie.glb`;
-const EMMA_GLB = fs.existsSync(`${SLOP_DIR}/.local/npc-polyfork/teen-player-37865e.glb`)
-  ? `${SLOP_DIR}/.local/npc-polyfork/teen-player-37865e.glb`
-  : LEO_GLB;
-
-if (!fs.existsSync(LEO_GLB)) {
-  console.log(`[case32-full-test] SKIP: ${LEO_GLB} not found`);
-  process.exit(0);
-}
-
-const leoB64 = fs.readFileSync(LEO_GLB).toString("base64");
-const emmaB64 = fs.readFileSync(EMMA_GLB).toString("base64");
-
 const browser = await chromium.launch({
+  ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
   headless: true,
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"],
 });
@@ -38,39 +23,27 @@ await page.goto(process.env.STUDIO_URL || "http://127.0.0.1:5192", { waitUntil: 
 await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 45000 });
 
 const report = await page.evaluate(
-  async ({ leoB64, emmaB64 }) => {
+  async () => {
     window.__KIMODO_STUDIO__.setPlaying(false);
-    const { THREE, scene, camera, renderer, slotA, slotB, GLTFLoader, interactionApi: api } =
+    const { THREE, scene, camera, renderer, slotA, slotB, loadVrmAvatar, interactionApi: api } =
       window.__KIMODO_STUDIO__._debug;
 
     if (slotB?.vrm?.scene) slotB.vrm.scene.visible = false;
     const vrm = slotA.vrm;
     vrm.scene.visible = true;
 
-    const loader = new GLTFLoader();
-    const parseGlb = async (b64) => {
-      const gltf = await loader.parseAsync(
-        Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer,
-        "",
-      );
-      gltf.scene.traverse((o) => {
-        if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-      });
-      return gltf.scene;
-    };
-
-    const leoRoot = await parseGlb(leoB64);
-    const emmaRoot = await parseGlb(emmaB64);
-    scene.add(leoRoot, emmaRoot);
+    const { vrm: leoVrm } = await loadVrmAvatar("/models/Seed-san.vrm", 0x38bdf8);
+    const { vrm: emmaVrm } = await loadVrmAvatar("/models/Seed-san.vrm", 0xa855f7);
+    scene.add(leoVrm.scene, emmaVrm.scene);
 
     // =========================================================================
     // PART 1A: SCENE 2 — LÉO SEATED AT GAMING DESK (KEYBOARD + MOUSE + HEADSET MIC)
     // =========================================================================
-    leoRoot.position.set(-0.68, 0, 0);
-    leoRoot.rotation.set(0, 0, 0);
-    leoRoot.updateMatrixWorld(true);
+    leoVrm.scene.position.set(-0.68, 0, 0);
+    leoVrm.scene.rotation.set(0, 0, 0);
+    leoVrm.scene.updateMatrixWorld(true);
 
-    const leoPropsPoly = {
+    const leoPropsA = {
       keyboard: api.createSlopKeyboardProp(),
       mouse: api.createSlopMouseProp(),
       headset: api.createSlopHeadsetProp(),
@@ -81,31 +54,31 @@ const report = await page.evaluate(
       headset: api.createSlopHeadsetProp(),
     };
     scene.add(
-      leoPropsPoly.keyboard,
-      leoPropsPoly.mouse,
-      leoPropsPoly.headset,
+      leoPropsA.keyboard,
+      leoPropsA.mouse,
+      leoPropsA.headset,
       leoPropsVrm.keyboard,
       leoPropsVrm.mouse,
       leoPropsVrm.headset,
     );
 
-    const sessionLeoPoly = new api.InteractionSession(leoRoot, "char_leo", "Polyfork_Leo");
+    const sessionLeo = new api.InteractionSession(leoVrm, "char_leo", "VRM_Leo");
     const sessionVrm = new api.InteractionSession(vrm, "vrm_actor", "VRM");
 
-    const scene2PolyMetrics = [];
+    const scene2LeoMetrics = [];
     const scene2VrmMetrics = [];
 
     for (const f of [20, 55, 130, 230]) {
-      sessionLeoPoly.resetPose();
-      const rPoly = api.solveCase32LeoDeskFrame(sessionLeoPoly, leoPropsPoly, f);
-      scene2PolyMetrics.push({
+      sessionLeo.resetPose();
+      const rLeo = api.solveCase32LeoDeskFrame(sessionLeo, leoPropsA, f);
+      scene2LeoMetrics.push({
         frame: f,
-        phase: rPoly.phase,
-        boomAngleRad: rPoly.boomAngleRad,
-        rightErrMm: Number((rPoly.rightHandToTargetErrorM * 1000).toFixed(2)),
-        leftErrMm: Number((rPoly.leftHandToKeyboardErrorM * 1000).toFixed(2)),
+        phase: rLeo.phase,
+        boomAngleRad: rLeo.boomAngleRad,
+        rightErrMm: Number((rLeo.rightHandToTargetErrorM * 1000).toFixed(2)),
+        leftErrMm: Number((rLeo.leftHandToKeyboardErrorM * 1000).toFixed(2)),
         hipsY: Number(
-          sessionLeoPoly.host.humanoid
+          sessionLeo.vrm.humanoid
             .getNormalizedBoneNode("hips")
             .getWorldPosition(new THREE.Vector3())
             .y.toFixed(3),
@@ -123,7 +96,7 @@ const report = await page.evaluate(
         rightErrMm: Number((rVrm.rightHandToTargetErrorM * 1000).toFixed(2)),
         leftErrMm: Number((rVrm.leftHandToKeyboardErrorM * 1000).toFixed(2)),
         hipsY: Number(
-          sessionVrm.host.humanoid
+          sessionVrm.vrm.humanoid
             .getNormalizedBoneNode("hips")
             .getWorldPosition(new THREE.Vector3())
             .y.toFixed(3),
@@ -134,11 +107,11 @@ const report = await page.evaluate(
     // =========================================================================
     // PART 1B: SCENE 3 — EMMA CROSS-LEGGED ON RUG (TWO-HAND CONTROLLER + HEADSET)
     // =========================================================================
-    emmaRoot.position.set(0, 0, 0.25);
-    emmaRoot.rotation.set(0, 0, 0);
-    emmaRoot.updateMatrixWorld(true);
+    emmaVrm.scene.position.set(0, 0, 0.25);
+    emmaVrm.scene.rotation.set(0, 0, 0);
+    emmaVrm.scene.updateMatrixWorld(true);
 
-    const emmaPropsPoly = {
+    const emmaPropsA = {
       controller: api.createSlopControllerProp(),
       headset: api.createSlopHeadsetProp(),
     };
@@ -147,28 +120,28 @@ const report = await page.evaluate(
       headset: api.createSlopHeadsetProp(),
     };
     scene.add(
-      emmaPropsPoly.controller,
-      emmaPropsPoly.headset,
+      emmaPropsA.controller,
+      emmaPropsA.headset,
       emmaPropsVrm.controller,
       emmaPropsVrm.headset,
     );
 
-    const sessionEmmaPoly = new api.InteractionSession(emmaRoot, "char_emma", "Polyfork_Emma");
+    const sessionEmma = new api.InteractionSession(emmaVrm, "char_emma", "VRM_Emma");
 
-    const scene3PolyMetrics = [];
+    const scene3EmmaMetrics = [];
     const scene3VrmMetrics = [];
 
     for (const f of [20, 80, 130, 170]) {
-      sessionEmmaPoly.resetPose();
-      const rPoly = api.solveCase32EmmaGamingFrame(sessionEmmaPoly, emmaPropsPoly, f);
-      scene3PolyMetrics.push({
+      sessionEmma.resetPose();
+      const rEmma = api.solveCase32EmmaGamingFrame(sessionEmma, emmaPropsA, f);
+      scene3EmmaMetrics.push({
         frame: f,
-        feasible: rPoly.feasible,
-        state: rPoly.state,
-        leftErrMm: Number(((rPoly.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
-        rightErrMm: Number(((rPoly.secondaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
+        feasible: rEmma.feasible,
+        state: rEmma.state,
+        leftErrMm: Number(((rEmma.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
+        rightErrMm: Number(((rEmma.secondaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
         hipsY: Number(
-          sessionEmmaPoly.host.humanoid
+          sessionEmma.vrm.humanoid
             .getNormalizedBoneNode("hips")
             .getWorldPosition(new THREE.Vector3())
             .y.toFixed(3),
@@ -194,7 +167,7 @@ const report = await page.evaluate(
           ).toFixed(2),
         ),
         hipsY: Number(
-          sessionVrm.host.humanoid
+          sessionVrm.vrm.humanoid
             .getNormalizedBoneNode("hips")
             .getWorldPosition(new THREE.Vector3())
             .y.toFixed(3),
@@ -208,11 +181,11 @@ const report = await page.evaluate(
     leoPropsVrm.mouse.visible = false;
     leoPropsVrm.headset.visible = false;
 
-    sessionLeoPoly.resetPose();
-    api.solveCase32LeoDeskFrame(sessionLeoPoly, leoPropsPoly, 130);
+    sessionLeo.resetPose();
+    api.solveCase32LeoDeskFrame(sessionLeo, leoPropsA, 130);
 
-    sessionEmmaPoly.resetPose();
-    api.solveCase32EmmaGamingFrame(sessionEmmaPoly, emmaPropsPoly, 45);
+    sessionEmma.resetPose();
+    api.solveCase32EmmaGamingFrame(sessionEmma, emmaPropsA, 45);
 
     vrm.scene.position.set(0.68, 0, 0);
     vrm.scene.rotation.set(0, 0, 0);
@@ -228,13 +201,12 @@ const report = await page.evaluate(
     renderer.render(scene, camera);
 
     return {
-      scene2PolyMetrics,
+      scene2LeoMetrics,
       scene2VrmMetrics,
-      scene3PolyMetrics,
+      scene3EmmaMetrics,
       scene3VrmMetrics,
     };
   },
-  { leoB64, emmaB64 },
 );
 
 fs.mkdirSync(".local/generalization", { recursive: true });
@@ -359,18 +331,18 @@ await browser.close();
 console.log(JSON.stringify({ ...report, surfacePlacements: surfaceReport }, null, 2));
 
 // Assertions for Scene 2 (Léo Desk)
-for (const m of [...report.scene2PolyMetrics, ...report.scene2VrmMetrics]) {
+for (const m of [...report.scene2LeoMetrics, ...report.scene2VrmMetrics]) {
   assert.ok(m.rightErrMm < 25, `Scene 2 frame ${m.frame} right hand error ${m.rightErrMm}mm < 25mm`);
   assert.ok(m.leftErrMm < 25, `Scene 2 frame ${m.frame} left hand error ${m.leftErrMm}mm < 25mm`);
   assert.ok(m.hipsY < 0.72 && m.hipsY > 0.42, `Scene 2 seated hipsY=${m.hipsY}m`);
 }
-assert.equal(report.scene2PolyMetrics[0].phase, "mouse_and_keyboard");
-assert.equal(report.scene2PolyMetrics[2].phase, "headset_mic_order");
-assert.equal(report.scene2PolyMetrics[2].boomAngleRad, 0, "headset boom hinged down to 0 rad at frame 130");
-assert.equal(report.scene2PolyMetrics[3].phase, "keyboard_relief");
+assert.equal(report.scene2LeoMetrics[0].phase, "mouse_and_keyboard");
+assert.equal(report.scene2LeoMetrics[2].phase, "headset_mic_order");
+assert.equal(report.scene2LeoMetrics[2].boomAngleRad, 0, "headset boom hinged down to 0 rad at frame 130");
+assert.equal(report.scene2LeoMetrics[3].phase, "keyboard_relief");
 
 // Assertions for Scene 3 (Emma Cross-Legged Controller)
-for (const m of [...report.scene3PolyMetrics, ...report.scene3VrmMetrics]) {
+for (const m of [...report.scene3EmmaMetrics, ...report.scene3VrmMetrics]) {
   assert.equal(m.feasible, true, `Scene 3 frame ${m.frame} feasible`);
   assert.equal(m.state, "hold_or_use", `Scene 3 frame ${m.frame} hold_or_use`);
   assert.ok(m.leftErrMm < 20, `Scene 3 frame ${m.frame} left horn error ${m.leftErrMm}mm < 20mm`);

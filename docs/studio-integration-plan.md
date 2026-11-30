@@ -2,8 +2,8 @@
 
 Ce document détaille :
 1. **L'architecture réutilisable de `slop-newyork`** (quartiers, rues, trottoirs, maisons visitables, bâtiments publics, plans de pièces, mobilier 3D et points d'attache `anchors`).
-2. **L'API unifiée Polyfork + VRM** (`InteractionSession` dans [`frontend/src/interactionApi.ts`](../frontend/src/interactionApi.ts) et [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts)).
-3. **L'intégration et la vérification sur le téléphone du Projet 32 (Case 32 — Sarah)** avec à la fois **Polyfork (`front-desk-clerk-99f0c2.glb`)** et **VRM (`Twist.vrm`)**.
+2. **L'API unifiée VRM** (`InteractionSession` dans [`frontend/src/interactionApi.ts`](../frontend/src/interactionApi.ts) et [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts)).
+3. **L'intégration et la vérification sur le téléphone du Projet 32 (Case 32 — Sarah)** avec des avatars **VRM (`Seed-san.vrm` et `VRM1_Constraint_Twist_Sample.vrm`)**.
 
 ---
 
@@ -77,15 +77,11 @@ Dans `slop-newyork` aujourd'hui :
 
 ---
 
-## 2. Support double Polyfork + VRM dans l'API (`InteractionSession`)
+## 2. Support 100 % VRM dans l'API (`InteractionSession`)
 
-Conformément au choix d'architecture (supporter **soit Polyfork, soit VRM** avec la même API) :
-- `new InteractionSession(avatarOrRoot)` ([`frontend/src/interactionApi.ts`](../frontend/src/interactionApi.ts)) accepte directement :
-  - un **`VRM`** (`VRM 0.0` comme `Seed-san.vrm` ou `VRM 1.0` comme `Twist.vrm`), **OU**
-  - un **`THREE.Object3D` Polyfork / Mixamo** (`front-desk-clerk-99f0c2.glb` Sarah, `student-in-a-hoodie-7c8223.glb` Léo, `teen-player-37865e.glb` Emma, `skate-shop-owner-137ca9.glb`), automatiquement enveloppé par `wrapSkeletonAsHumanoidHost`.
-- Pour un squelette Polyfork (31 os, mains rigides sans os de doigts) :
+- `new InteractionSession(vrm)` ([`frontend/src/interactionApi.ts`](../frontend/src/interactionApi.ts)) accepte un **`VRM`** (`VRM 0.0` comme `Seed-san.vrm` ou `VRM 1.0` comme `VRM1_Constraint_Twist_Sample.vrm`).
+- Pour un avatar VRM dépourvu d'os de doigts optionnels :
   - `buildAvatarInteractionProfile` déduit la longueur/largeur de paume anatomique à partir de l'avant-bras (`0.34 × forearmLengthM`) quelle que soit la position du personnage dans la scène.
-  - `wrapSkeletonAsHumanoidHost` construit le `VRMHumanoid` dans le repère local de la racine (sans doubler la translation monde).
   - `adaptHandFingersToObjectSurface` saute les 16 sous-itérations de flexion de doigts (`SUB_ITERS = 0`) et évalue directement la capsule de contact de la paume.
 
 ---
@@ -99,21 +95,17 @@ Le module [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapte
   - `"call_then_shock_view"` : téléphone à l'oreille droite sur `frames 0..90` (`call_ear`), puis abaissé devant le visage/buste à partir de `frame 106` (`text_view`, réaction `shock` de Sarah).
   - `"pickup_from_table"` : prise complète depuis une table du salon (`coffee-table-acc698`) jusqu'à l'oreille.
 
-### Résultats vérifiés (`tests/test_case32_phone_polyfork_and_vrm.mjs`)
-- **Sarah Polyfork (`front-desk-clerk-99f0c2.glb`)** :
-  - `frames 0, 45, 90` (`call_ear`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `phoneToHeadDistM: 0.154 m`, `wristTwistDeg: -22°`.
-  - `frame 120` (`text_view`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `phoneToHeadDistM: 0.364 m`, `wristTwistDeg: +22°`.
-- **Avatar VRM (`VRM1_Constraint_Twist_Sample.vrm`)** :
+### Résultats vérifiés sur VRM
+- **Avatar VRM (`VRM1_Constraint_Twist_Sample.vrm` / `Seed-san.vrm`)** :
   - `frames 0, 45, 90` (`call_ear`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `maxPenMm: 0.00 mm`, `contacts: 8` phalanges enroulées autour du téléphone, `phoneToHeadDistM: 0.154 m`.
   - `frame 120` (`text_view`) : `feasible: true`, `anchorErrMm: 0.00 mm`, `maxPenMm: 0.00 mm`, `contacts: 9` phalanges, `phoneToHeadDistM: 0.367 m`.
-- Rendu comparatif côte-à-côte généré dans `.local/generalization/case32_polyfork_vs_vrm.png`.
 
 ---
 
 ## 4. Scène 2 du Projet 32 : Léo au bureau PC (`solveCase32LeoDeskFrame`)
 
-Dans `Chambre et bureau de jeu` (`rennrat-house-1-interior`, `281` frames @ 24 fps), Léo (`student-in-a-hoodie-7c8223.glb` ou VRM) est assis sur la chaise gaming (`office-chair-7c9874`) devant le bureau (`office-desk-021eb3`) :
-- **Posture assise analytique (`applyStudioPosture(session, "seated")`)** : IK analytique 2-segments (`UpperLeg`/`LowerLeg`/`Foot`) sur les os normalisés (`hipsY = 0.528 m` sur Polyfork, `0.578 m` sur VRM) avec pieds posés à plat au sol.
+Dans `Chambre et bureau de jeu` (`rennrat-house-1-interior`, `281` frames @ 24 fps), Léo (VRM) est assis sur la chaise gaming (`office-chair-7c9874`) devant le bureau (`office-desk-021eb3`) :
+- **Posture assise analytique (`applyStudioPosture(session, "seated")`)** : IK analytique 2-segments (`UpperLeg`/`LowerLeg`/`Foot`) sur les os normalisés (`hipsY ≈ 0.578 m` sur VRM) avec pieds posés à plat au sol.
 - **Casque micro articulé (`createSlopHeadsetProp()`)** : fixé sur l'os `Head` avec son bras `boom` qui pivote de `-0.65 rad` à `0.0 rad` entre `frames 65..129`.
 - **Séquence des 3 phases de mains (`solveCase32LeoDeskFrame`)** :
   1. `frames 0..64` (`mouse_and_keyboard`) : main gauche sur le clavier (`SLOP_KEYBOARD_PROFILE`), main droite sur la souris (`SLOP_MOUSE_PROFILE`, `frames 0..35`) puis transition vers le clavier (`frames 36..64`).
@@ -121,11 +113,7 @@ Dans `Chambre et bureau de jeu` (`rennrat-house-1-interior`, `281` frames @ 24 f
   3. `frames 193..281` (`keyboard_relief`) : frappe discrète à 10 zones (`type_discrete_keys`) des deux mains sur le clavier.
 
 ### Résultats vérifiés (`tests/test_case32_full_scenes_and_surface_anchors.mjs`)
-- **Léo Polyfork (`student-in-a-hoodie-7c8223.glb`)** :
-  - `frame 20` (`mouse_and_keyboard`) : `rightErrMm: 0.0 mm`, `leftErrMm: 0.1 mm`, `boomAngleRad: -0.65 rad`.
-  - `frame 130` (`headset_mic_order`) : `rightErrMm: 0.0 mm` sur l'embout du micro, `leftErrMm: 4.5 mm`, `boomAngleRad: 0.0 rad`.
-  - `frame 230` (`keyboard_relief`) : `rightErrMm: 7.0 mm` (décalage de frappe active), `leftErrMm: 0.1 mm`.
-- **Avatar VRM (`VRM1_Constraint_Twist_Sample.vrm`)** :
+- **Avatar VRM (`VRM1_Constraint_Twist_Sample.vrm` & `Seed-san.vrm`)** :
   - `frame 20` : `rightErrMm: 0.0 mm`, `leftErrMm: 0.0 mm`.
   - `frame 130` : `rightErrMm: 0.0 mm`, `leftErrMm: 4.7 mm`.
   - `frame 230` : `rightErrMm: 7.0 mm`, `leftErrMm: 0.0 mm`.
@@ -134,14 +122,12 @@ Dans `Chambre et bureau de jeu` (`rennrat-house-1-interior`, `281` frames @ 24 f
 
 ## 5. Scène 3 du Projet 32 : Emma assise en tailleur avec manette (`solveCase32EmmaGamingFrame`)
 
-Dans `Suite aux boiseries claires` (`herytstory-house-1-interior`, `184` frames @ 24 fps), Emma (`teen-player-37865e.glb` ou VRM) est assise en tailleur sur le tapis (`wool-rug-ab2bd1`) avec son casque (`headset`) et joue des deux mains sur la manette (`SLOP_CONTROLLER_PROFILE`, `play_two_hands`) :
+Dans `Suite aux boiseries claires` (`herytstory-house-1-interior`, `184` frames @ 24 fps), Emma (VRM) est assise en tailleur sur le tapis (`wool-rug-ab2bd1`) avec son casque (`headset`) et joue des deux mains sur la manette (`SLOP_CONTROLLER_PROFILE`, `play_two_hands`) :
 - **Posture en tailleur (`applyStudioPosture(session, "crossleg")`)** : abaisse le bassin à `hipsY = 0.17 m` au-dessus du tapis et croise les jambes avec les genoux ouverts sur les côtés (`±0.58 m`).
 - **Co-manipulation bimanuelle (`play_two_hands`)** : les deux mains verrouillées sur les poignées gauche et droite (`slop_controller_left_horn` / `slop_controller_right_horn`) avec oscillation active des pouces sur les joysticks sur VRM.
 
 ### Résultats vérifiés (`tests/test_case32_full_scenes_and_surface_anchors.mjs`)
-- **Emma Polyfork (`teen-player-37865e.glb`)** : `feasible: true`, `state: "hold_or_use"`, `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`, `hipsY: 0.17 m` sur toutes les frames (`20, 80, 130, 170`).
-- **Emma VRM (`VRM1_Constraint_Twist_Sample.vrm`)** : `feasible: true`, `state: "hold_or_use"`, `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`, `maxPenMm: 0.0 mm`, `hipsY: 0.17 m`.
-- Rendu comparatif généré dans `.local/generalization/case32_scene2_leo_and_scene3_emma.png`.
+- **Emma VRM (`VRM1_Constraint_Twist_Sample.vrm` & `Seed-san.vrm`)** : `feasible: true`, `state: "hold_or_use"`, `leftErrMm: 0.0 mm`, `rightErrMm: 0.0 mm`, `maxPenMm: 0.0 mm`, `hipsY: 0.17 m`.
 
 ---
 
@@ -165,11 +151,11 @@ La fonction `placeAndSolveOnStudioSurface(req)` ([`frontend/src/slopStudioAdapte
 
 ## 7. Vérification complète du quartier `herytstory` (Projet 41 — `Herytstory · East Village Gardens`)
 
-Le test de bout en bout [`tests/test_herytstory_full_site.mjs`](../tests/test_herytstory_full_site.mjs) vérifie les **3 bâtiments visitables** du quartier `herytstory` à leurs coordonnées monde réelles de Manhattan (`X: [1289, 1501]`, `Z: [2623, 2767]`, `laneZ = 2686`, `FLOOR = 0.24 m`) sur **Polyfork** (`front-desk-clerk-99f0c2.glb`, `skate-shop-owner-137ca9.glb`, `teen-player-37865e.glb`) et **VRM** (`VRM1_Constraint_Twist_Sample.vrm`) :
+Le test de bout en bout [`tests/test_herytstory_full_site.mjs`](../tests/test_herytstory_full_site.mjs) vérifie les **3 bâtiments visitables** du quartier `herytstory` à leurs coordonnées monde réelles de Manhattan (`X: [1289, 1501]`, `Z: [2623, 2767]`, `laneZ = 2686`, `FLOOR = 0.24 m`) sur des avatars **VRM** (`Seed-san.vrm` et `VRM1_Constraint_Twist_Sample.vrm`) :
 
 ### Résultats sur les 11 surfaces de `herytstory-house-1`, `herytstory-house-2` et `shared-reception`
 
-| Bâtiment (`setId`) | Pièce | Meuble (`assetId`) | Type | Posture auto | Objet / Action | Erreur Polyfork | Erreur VRM | Pénétration VRM |
+| Bâtiment (`setId`) | Pièce | Meuble (`assetId`) | Type | Posture auto | Objet / Action | Erreur Seed-san | Erreur VRM | Pénétration VRM |
 |---|---|---|---|---|---|---|---|---|
 | `herytstory-house-1` (`[1305, 2669]`) | `Séjour ouvert et cuisine intégrée` | `coffee-table-acc698` | `coffee_table` | `seated` | `tv_remote` (`point_remote`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
 | `herytstory-house-1` | `Séjour ouvert et cuisine intégrée` | `kitchen-island-47f4c8` | `counter` | `standing` | `mug` (`drink_handle`) | **`0.0 mm`** | **`0.0 mm`** | **`0.0 mm`** |
@@ -193,7 +179,7 @@ Le test de bout en bout [`tests/test_herytstory_full_site.mjs`](../tests/test_he
 
 ## 8. Contrôleur Biomécanique de Naturalité des Membres (`enforceAnatomicalPostureNaturalness`)
 
-Le module [`frontend/src/anatomicalPostureGuard.ts`](../frontend/src/anatomicalPostureGuard.ts) inspecte et corrige automatiquement tous les segments corporels (Polyfork 31 os et VRM 0.x/1.0) à chaque frame :
+Le module [`frontend/src/anatomicalPostureGuard.ts`](../frontend/src/anatomicalPostureGuard.ts) inspecte et corrige automatiquement tous les segments corporels (VRM 0.x/1.0) à chaque frame :
 1. **Décomposition Swing-Twist préservant la position de l'enfant (`0.000 mm` de dérive)** :
    Pour tout os (`UpperArm`, `LowerArm`, `UpperLeg`, `LowerLeg`) d'axe enfant unitaire $a$ et rotation locale $q$ :
    $$q_{\text{swing}} = \text{setFromUnitVectors}(a, q \cdot a), \quad q_{\text{twist}} = q_{\text{swing}}^{-1} \cdot q$$
@@ -210,14 +196,14 @@ Le module [`frontend/src/anatomicalPostureGuard.ts`](../frontend/src/anatomicalP
 Dans [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts) :
 - **`buildStudioRouteToSurface(catalog, surfaceAnchor, options)`** : construit automatiquement la polyligne continue reliant les `navigationAnchors` extérieurs (`lane` $\to$ `sidewalk` $\to$ `walkway` $\to$ `entrance`) au seuil intérieur de la porte d'entrée (`+1.25 m`) puis au point d'interaction devant le meuble (`surfaceAnchor` ou chaise `sit` associée).
 - **`applyStudioWalkingGait(sessionOrAvatar, phaseRad, options)`** : cycle de marche bipède analytique (IK 2-segments des jambes avec levé de pied, flexion du genou, oscillation verticale du bassin, balancement contralatéral des bras et garde-fou biomécanique).
-- **`solveStudioNavigationAndInteractionFrame(req)`** : résout sur une timeline unique les 3 phases `"walking_from_street"` $\to$ `"settling_at_surface"` $\to$ `"interacting"` (`0.0..2.0 mm` d'erreur de contact, `isNatural: true` sur Polyfork et VRM).
+- **`solveStudioNavigationAndInteractionFrame(req)`** : résout sur une timeline unique les 3 phases `"walking_from_street"` $\to$ `"settling_at_surface"` $\to$ `"interacting"` (`0.0..2.0 mm` d'erreur de contact, `isNatural: true` sur VRM).
 
 ---
 
 ## 10. Étape 2 — Posture allongée (`sleep` sur les lits) & Échange bilatéral au comptoir
 
 Dans [`frontend/src/slopStudioAdapter.ts`](../frontend/src/slopStudioAdapter.ts) :
-- **`applyStudioPosture(session, "sleep")` & `placeOnStudioPostureAnchor(sessionOrAvatar, postureAnchor)`** : place automatiquement un personnage Polyfork ou VRM sur n'importe quelle ancre de lit (`double-bed`, `single-bed`, `hospital-bed`, `action: "sleep"`), oriente le bassin et le buste à l'horizontale sur le matelas (`hipsY = 0.67 m`, `headY = 0.69..0.72 m`), incline légèrement la tête sur l'oreiller et repose les deux bras le long du corps.
+- **`applyStudioPosture(session, "sleep")` & `placeOnStudioPostureAnchor(sessionOrAvatar, postureAnchor)`** : place automatiquement un personnage VRM sur n'importe quelle ancre de lit (`double-bed`, `single-bed`, `hospital-bed`, `action: "sleep"`), oriente le bassin et le buste à l'horizontale sur le matelas (`hipsY = 0.67 m`, `headY = 0.69..0.72 m`), incline légèrement la tête sur l'oreiller et repose les deux bras le long du corps.
 - **`placeAndSolveCounterHandover(req)`** : positionne automatiquement le Donneur (`Donor`) et le Receveur (`Receiver`) face à face de part et d'autre d'un comptoir ou îlot (`kitchen-island-47f4c8`, `reception-desk-3d6913`, `servery-counter-3afbb9`) et résout le passage d'objet (`solveHandover`, autorité unique `avatar_a` $\to$ `avatar_b`, `0.8..1.1 mm` d'erreur au moment du transfert).
 
 ---

@@ -32,6 +32,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from backend.action_planner import PlanRequest, plan_autonomous_action
+from backend.motion_audit import MotionAuditRequest, audit_vrm_motion
 from backend.schemas import GraspComputeRequest, compute_grasp_candidates
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 LOCAL_DIR = ROOT_DIR / ".local"
@@ -102,6 +104,16 @@ def create_proxy_app() -> FastAPI:
     @app.post("/api/api/v1/grasp/compute")
     async def local_grasp_compute(req: GraspComputeRequest):
         return compute_grasp_candidates(req)
+
+    @app.post("/api/v1/plan")
+    @app.post("/api/api/v1/plan")
+    async def local_plan_autonomous(req: PlanRequest):
+        return await plan_autonomous_action(req)
+
+    @app.post("/api/v1/audit")
+    @app.post("/api/api/v1/audit")
+    async def local_audit_motion(req: MotionAuditRequest):
+        return audit_vrm_motion(req.vrm_json, req.scene, req.original_request)
 
     @app.api_route("/api/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
     async def proxy_modal_api(subpath: str, request: Request) -> Response:

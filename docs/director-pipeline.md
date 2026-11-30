@@ -4,7 +4,7 @@ Chaque étape est pilotée par des **données** (JSON) et vérifiable. Un autre 
 
 | Étape | Commande | Entrée | Sortie |
 |---|---|---|---|
-| 1. Casting | `node scripts/polyfork_assets.mjs cast <projectId> [--pin CHAR=assetId]` | personnages de l'histoire (API 8005) | `frontend/public/casts/<id>.json` (+ GLB en cache, SHA256 dans `config/polyfork-pins.json`) |
+| 1. Casting | Écrire `frontend/public/casts/<id>.json` | personnages de l'histoire (API 8005) | `frontend/public/casts/<id>.json` (modèles `.vrm` + `scale`/`tint` par rôle) |
 | 2. Décor | `node scripts/studio-decor.mjs resolve --project <id> --api http://127.0.0.1:8005` (dans `slop-newyork`) | sets de l'histoire | `.local/studio-decor/<id>.decor.json` : lieu + pièce réels de la ville, confiance, alternatives |
 | 2b. Vérif décor | `node scripts/studio-decor.mjs inspect --from <decor.json>` | décor résolu | PNG (plan + vues de chaque pièce) + `review.json` pour un modèle vision |
 | 2c. Export décor | `node scripts/studio-decor.mjs export --location <locId> --out .../frontend/public/decor/<locId>.glb` | lieu de la ville | `.glb` + `.json` (pièces, ancres, mobilier) |
@@ -28,6 +28,6 @@ Sujets connus : `CHAR_<id de l'histoire>` (personnages) et `PROP_*` (accessoires
    Le géométrique ne juge pas la lisibilité : un accessoire peut passer tous les tests de taille et rester un aplat de mur. **Un plan n'est valide que si les deux niveaux passent.**
 
 ## Règles apprises
-- Les GLB Polyfork ne sont pas versionnés (licence : pas de redistribution des fichiers). Seuls les SHA256 le sont.
-- Les surcharges manuelles (`--pin`, `studio/decor/overrides/<id>.json`) l'emportent toujours sur le choix automatique.
+- Les modèles de personnages sont exclusivement des avatars `.vrm` (`VRM1_Constraint_Twist_Sample.vrm`, `Seed-san.vrm`, ou tout `.vrm` importé).
+- Les surcharges manuelles (`studio/decor/overrides/<id>.json`) l'emportent toujours sur le choix automatique.
 - Confiance `low` d'un décor = repli procédural + revue obligatoire, jamais un choix silencieux.

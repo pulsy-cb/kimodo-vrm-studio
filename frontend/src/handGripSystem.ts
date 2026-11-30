@@ -146,7 +146,7 @@ export function computeAnatomicalPalmBasis(vrm: VRM | null, side: HandSide): Ana
     if (midProx && midProx.position.lengthSq() > 1e-5) {
       distalAxisLocal.copy(midProx.position).normalize();
     } else {
-      // Rigid hand without finger bones (e.g. Polyfork 31-bone rigs):
+      // VRM avatar without optional finger bones:
       // The hand's distal axis MUST continue along the forearm bone axis `forearmAxisLocal`,
       // NEVER stay at (+-1, 0, 0) when the arm is in an A-pose or vertical rest pose!
       distalAxisLocal.copy(forearmAxisLocal);

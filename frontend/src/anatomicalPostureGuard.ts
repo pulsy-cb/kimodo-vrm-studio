@@ -2,7 +2,7 @@
  * Anatomical Posture & Limb Naturalness Controller (`anatomicalPostureGuard.ts`).
  *
  * Inspects and enforces biomechanical naturalness across all humanoid limbs and body segments
- * (both VRM 0.x/1.0 avatars and Mixamo/Polyfork 31-joint rigs wrapped via `VRMHumanoid`):
+ * (VRM 0.x/1.0 avatars):
  *
  * 1. Exact Child-Preserving Swing-Twist Decomposition (`UpperArm`, `LowerArm`, `UpperLeg`, `LowerLeg`):
  *    For any bone with child offset `a = normalize(child.position)` and local rotation `q`:
@@ -174,7 +174,7 @@ function getAvatarBasisWorld(vrm: VRM): {
 }
 
 /**
- * Inspect and enforce anatomical joint & limb naturalness on a VRM or Polyfork (`HumanoidHost`) avatar.
+ * Inspect and enforce anatomical joint & limb naturalness on a VRM avatar.
  */
 export function enforceAnatomicalPostureNaturalness(
   vrm: VRM,

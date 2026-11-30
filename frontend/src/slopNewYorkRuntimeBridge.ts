@@ -4,7 +4,7 @@
  *
  * Allows `slop-newyork` to run Kimodo posture, locomotion, surface placement, and object grasp IK
  * directly inside `FilmRuntime.evaluateFrame(frame)` via `applyKimodoInteractionToSlopRuntime(this, state)`:
- * - Works seamlessly with BOTH Polyfork GLB actors (`actor.root`) AND VRM avatars (`actor.vrm`).
+ * - Works on VRM avatars (`actor.vrm`).
  * - Drives Case 32 Scene 1 (Sarah phone call -> shock view), Scene 2 (Léo PC desk + articulated mic boom),
  *   and Scene 3 (Emma cross-legged two-hand gamepad), as well as any `rennrat` / `herytstory` / `shared-*` set
  *   surface interaction (`placeAndSolveOnStudioSurface`), street-to-surface walking sequence
@@ -14,6 +14,7 @@
  *   in the exact format expected by `FilmRuntime.evaluateFrame`.
  */
 
+import type { VRM } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import {
   type AnatomicalNaturalnessReport,
@@ -40,7 +41,7 @@ import { evaluateFluidShortCharacterPose } from "./studioShortDirector";
 export interface SlopRuntimeActorEntry {
   id: string;
   root: THREE.Object3D;
-  vrm?: AvatarInput;
+  vrm: VRM;
   adapter?: {
     maxReachError?: number;
     bones?: Record<string, THREE.Object3D>;
@@ -169,7 +170,10 @@ export interface SlopRuntimeBridgeFrameReport {
 
 function getOrCreateActorSession(actor: SlopRuntimeActorEntry): InteractionSession {
   if (!actor._kimodoSession) {
-    actor._kimodoSession = new InteractionSession(actor.vrm ?? actor.root, actor.id, actor.id);
+    if (!actor.vrm) {
+      throw new Error(`SlopRuntimeActorEntry '${actor.id}' must provide a loaded VRM instance in actor.vrm.`);
+    }
+    actor._kimodoSession = new InteractionSession(actor.vrm, actor.id, actor.id);
   }
   return actor._kimodoSession;
 }
@@ -253,9 +257,9 @@ export function applyKimodoInteractionToSlopRuntime(
       const toVec = new THREE.Vector3(...actorState.action.to);
       actorPos.copy(fromVec.lerp(toVec, progress));
       actorHeading = actorState.action.heading;
-      session.host.scene.position.copy(actorPos);
-      session.host.scene.rotation.set(0, actorHeading, 0);
-      session.host.scene.updateMatrixWorld(true);
+      session.vrm.scene.position.copy(actorPos);
+      session.vrm.scene.rotation.set(0, actorHeading, 0);
+      session.vrm.scene.updateMatrixWorld(true);
     }
 
     session.resetPose();

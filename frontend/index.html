@@ -62,7 +62,7 @@
             <div class="row-buttons">
               <label class="btn btn-secondary file-btn">
                 Importer .VRM local
-                <input id="vrm-file-input" type="file" accept=".vrm,.glb" hidden />
+                <input id="vrm-file-input" type="file" accept=".vrm" hidden />
               </label>
               <button id="btn-reset-pose" class="btn btn-secondary" data-testid="btn-reset-pose">
                 Reset T-Pose
@@ -114,13 +114,13 @@
             <label class="field-label" for="v2-mode-select">Solveur Spécialisé / Cas d'Interaction ou Cas Limite</label>
             <select id="v2-mode-select" data-testid="v2-mode-select">
               <option value="auto_scenario">Auto — Scénario Actif (Tests 1 à 6)</option>
-              <option value="studio_project_cEIXddIdtFI_short">🎬 Projet API cEIXddIdtFI — He Hacked His School (Scène 3D Live · 26 Cuts · 6 Persos)</option>
-              <option value="studio_case32_scene1_sarah">★ Studio 32 (Scène 1) — Sarah Téléphone (Polyfork + VRM)</option>
-              <option value="studio_case32_scene2_leo">★ Studio 32 (Scène 2) — Léo Bureau PC &amp; Micro Articulé (Polyfork + VRM)</option>
-              <option value="studio_case32_scene3_emma">★ Studio 32 (Scène 3) — Emma Manette en Tailleur (Polyfork + VRM)</option>
-              <option value="studio_herytstory_surfaces">★ Herytstory (Projet 41) — Surfaces &amp; Réception (Polyfork + VRM)</option>
-              <option value="studio_walk_street_to_surface">★ Étape 1 — Marche Rue → Porte → Salon → Objet (Polyfork + VRM)</option>
-              <option value="studio_sleep_and_counter_handover">★ Étape 2 — Lit (Sleep) &amp; Échange au Comptoir (Polyfork + VRM)</option>
+              <option value="studio_project_cEIXddIdtFI_short">🎬 Projet API cEIXddIdtFI — He Hacked His School (Scène 3D Live · 26 Cuts · 6 Persos VRM)</option>
+              <option value="studio_case32_scene1_sarah">★ Studio 32 (Scène 1) — Sarah Téléphone (VRM)</option>
+              <option value="studio_case32_scene2_leo">★ Studio 32 (Scène 2) — Léo Bureau PC &amp; Micro Articulé (VRM)</option>
+              <option value="studio_case32_scene3_emma">★ Studio 32 (Scène 3) — Emma Manette en Tailleur (VRM)</option>
+              <option value="studio_herytstory_surfaces">★ Herytstory (Projet 41) — Surfaces &amp; Réception (VRM)</option>
+              <option value="studio_walk_street_to_surface">★ Étape 1 — Marche Rue → Porte → Salon → Objet (VRM)</option>
+              <option value="studio_sleep_and_counter_handover">★ Étape 2 — Lit (Sleep) &amp; Échange au Comptoir (VRM)</option>
               <option value="v2_phone_call_ear">Smartphone — Appel Oreille (Power Wrap)</option>
               <option value="v2_phone_text_view">Smartphone — Lecture SMS (Lateral Side + Pouce)</option>
               <option value="v2_phone_film_camera">Smartphone — Visée Caméra (Pinch Latéral)</option>
@@ -179,6 +179,22 @@
               <option value="soma">Kimodo-SOMA-RP-v1.2 (somaskel77 — Actif)</option>
               <option value="smplx">Kimodo-SMPLX-RP-v1 (smplx22 — Licence HF Gated)</option>
             </select>
+
+            <label class="field-label" for="planner-instruction-input">Planificateur Autonome (LLM → Kimodo + VRM)</label>
+            <input
+              id="planner-instruction-input"
+              type="text"
+              placeholder="Ex: Va au bureau, prends le smartphone et passe un appel"
+              data-testid="planner-instruction-input"
+            />
+            <div class="row-buttons" style="margin-top:6px;">
+              <button id="btn-plan-llm" class="btn btn-secondary btn-sm" data-testid="btn-plan-llm">
+                🧠 Planifier (LLM)
+              </button>
+              <button id="btn-plan-and-run" class="btn btn-primary btn-sm" data-testid="btn-plan-and-run">
+                🚀 Planifier &amp; Générer L4
+              </button>
+            </div>
 
             <label class="field-label" for="gen-prompt-input">Prompts multi-segments (JSON ou texte)</label>
             <textarea id="gen-prompt-input" rows="3" data-testid="gen-prompt-input"></textarea>

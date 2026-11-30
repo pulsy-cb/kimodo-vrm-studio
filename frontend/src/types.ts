@@ -3,12 +3,15 @@
  */
 
 export interface InteractionEvent {
-  type: "grab" | "hold_ear" | "release" | "typing" | "sit" | "lie";
-  target_object: "smartphone" | "laptop" | "chair" | "bed" | "desk";
+  type: string;
+  target_object: string;
   hand?: "left" | "right" | "both" | null;
   start_frame: number;
   end_frame: number;
   target_position?: [number, number, number] | null;
+  grip_family?: string | null;
+  target_zone?: string | null;
+  action?: string | null;
 }
 
 export interface VrmMotionMetadata {

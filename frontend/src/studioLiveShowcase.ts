@@ -2,14 +2,14 @@
  * Interactive 3D Showcase for Studio 32 (Case 32 Scenes 1–3) & Herytstory (Project 41)
  * inside the Kimodo VRM Studio Web UI.
  *
- * Displays the Polyfork rig (left) and the active VRM avatar (right) side-by-side in real time
+ * Displays two VRM avatars side-by-side in real time (companion VRM on the left, active VRM on the right)
  * so the user can scrub the timeline, press Play, or orbit the 3D camera in the browser.
  */
 
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { VRM } from "@pixiv/three-vrm";
 import { InteractionSession, type InteractionActionId } from "./interactionApi";
+import { loadVrmAvatar } from "./retargeter";
 import {
   applyStudioPosture,
   createSlopSmartphoneProp,
@@ -52,8 +52,8 @@ export function isStudioShowcaseMode(mode: V2InteractionModeId): mode is StudioS
   );
 }
 
-interface PolyforkAssetEntry {
-  root: THREE.Group;
+interface VrmCompanionEntry {
+  vrm: VRM;
   session: InteractionSession;
 }
 
@@ -62,8 +62,7 @@ export class StudioLiveShowcaseController {
   public readonly ceixStage: ProjectCEIXLiveStage;
   public activeCamera?: THREE.PerspectiveCamera;
   public activeOrbitTarget?: THREE.Vector3;
-  private readonly loader = new GLTFLoader();
-  private readonly polyforkCache = new Map<string, PolyforkAssetEntry>();
+  private readonly companionCache = new Map<string, VrmCompanionEntry>();
   private readonly loadingPromises = new Map<string, Promise<void>>();
   private vrmSessionCache: { vrm: VRM; session: InteractionSession } | null = null;
 
@@ -141,7 +140,7 @@ export class StudioLiveShowcaseController {
     this.scene1Group.add(this.phonePoly1, this.phoneVrm1);
     this.group.add(this.scene1Group);
 
-    // Desk meshes for Scene 2 (Léo Polyfork at x=-0.62, VRM at x=+0.62)
+    // Desk meshes for Scene 2 (Léo VRM at x=-0.62, Active VRM at x=+0.62)
     const deskMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
     const chairMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
     for (const x of [-0.62, 0.62]) {
@@ -161,7 +160,7 @@ export class StudioLiveShowcaseController {
     );
     this.group.add(this.scene2Group);
 
-    // Floor cushions for Scene 3 (Emma Polyfork at x=-0.55, VRM at x=+0.55)
+    // Floor cushions for Scene 3 (Emma VRM at x=-0.55, Active VRM at x=+0.55)
     const cushionMat = new THREE.MeshStandardMaterial({ color: 0x3b2f63, roughness: 0.8 });
     for (const x of [-0.55, 0.55]) {
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.05, 24), cushionMat);
@@ -226,28 +225,21 @@ export class StudioLiveShowcaseController {
     this.ceixStage.hide();
   }
 
-  private ensurePolyforkLoaded(url: string, id: string): PolyforkAssetEntry | null {
-    const cached = this.polyforkCache.get(url);
+  private ensureCompanionVrmLoaded(slotId: string, url: string, tintColorHex?: number): VrmCompanionEntry | null {
+    const cached = this.companionCache.get(slotId);
     if (cached) return cached;
-    if (!this.loadingPromises.has(url)) {
-      const p = this.loader
-        .loadAsync(url)
-        .then((gltf) => {
-          gltf.scene.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              obj.castShadow = true;
-              obj.receiveShadow = true;
-            }
-          });
-          const session = new InteractionSession(gltf.scene);
-          this.polyforkCache.set(url, { root: gltf.scene, session });
-          this.group.add(gltf.scene);
+    if (!this.loadingPromises.has(slotId)) {
+      const p = loadVrmAvatar(url, tintColorHex)
+        .then(({ vrm }) => {
+          const session = new InteractionSession(vrm, slotId, slotId);
+          this.companionCache.set(slotId, { vrm, session });
+          this.group.add(vrm.scene);
           this.onAssetReady();
         })
         .catch((err) => {
-          console.error(`Failed to load Polyfork asset ${url}:`, err);
+          console.error(`Failed to load companion VRM ${url} (${slotId}):`, err);
         });
-      this.loadingPromises.set(url, p);
+      this.loadingPromises.set(slotId, p);
     }
     return null;
   }
@@ -280,9 +272,9 @@ export class StudioLiveShowcaseController {
       vrm.scene.visible = true;
     }
 
-    // Hide all cached Polyfork roots first; enable only the active one
-    for (const entry of this.polyforkCache.values()) {
-      entry.root.visible = false;
+    // Hide all cached companion VRM roots first; enable only the active one
+    for (const entry of this.companionCache.values()) {
+      entry.vrm.scene.visible = false;
     }
 
     const vrmSession = this.getVrmSession(vrm);
@@ -296,12 +288,12 @@ export class StudioLiveShowcaseController {
       const res = this.ceixStage.evaluateFrame(f849, this.activeCamera, this.activeOrbitTarget);
       activeSummary = res.summary;
     } else if (mode === "studio_case32_scene1_sarah") {
-      const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
+      const sarah = this.ensureCompanionVrmLoaded("sarah_vrm", "/models/Seed-san.vrm");
       const f32 = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 235);
       if (sarah) {
-        sarah.root.visible = true;
-        sarah.root.position.set(-0.55, 0, 0);
-        sarah.root.rotation.set(0, 0, 0);
+        sarah.vrm.scene.visible = true;
+        sarah.vrm.scene.position.set(-0.55, 0, 0);
+        sarah.vrm.scene.rotation.set(0, 0, 0);
         sarah.session.resetPose();
         applyStudioPosture(sarah.session, "standing");
         solveCase32PhoneFrame(sarah.session, this.phonePoly1, f32, { mode: "call_then_shock_view" });
@@ -314,12 +306,12 @@ export class StudioLiveShowcaseController {
       rightHandDistM = resVrm.primaryHand?.anchorPosErrorM ?? 0;
       activeSummary = `Case32 Scene1 (Sarah Phone: ${f32 < 106 ? "call_ear" : "text_view"})`;
     } else if (mode === "studio_case32_scene2_leo") {
-      const leo = this.ensurePolyforkLoaded("/models/polyfork/leo.glb", "leo_polyfork");
+      const leo = this.ensureCompanionVrmLoaded("leo_vrm", "/models/Seed-san.vrm", 0x38bdf8);
       const f32 = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 260);
       if (leo) {
-        leo.root.visible = true;
-        leo.root.position.set(-0.62, 0, 0);
-        leo.root.rotation.set(0, 0, 0);
+        leo.vrm.scene.visible = true;
+        leo.vrm.scene.position.set(-0.62, 0, 0);
+        leo.vrm.scene.rotation.set(0, 0, 0);
         leo.session.resetPose();
         solveCase32LeoDeskFrame(
           leo.session,
@@ -341,12 +333,12 @@ export class StudioLiveShowcaseController {
       rightHandDistM = resVrm.rightHandToTargetErrorM;
       activeSummary = `Case32 Scene2 (Léo PC Desk: ${resVrm.phase} · boom=${resVrm.boomAngleRad}rad)`;
     } else if (mode === "studio_case32_scene3_emma") {
-      const emma = this.ensurePolyforkLoaded("/models/polyfork/emma.glb", "emma_polyfork");
+      const emma = this.ensureCompanionVrmLoaded("emma_vrm", "/models/Seed-san.vrm", 0xa855f7);
       const f32 = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 180);
       if (emma) {
-        emma.root.visible = true;
-        emma.root.position.set(-0.55, 0, 0);
-        emma.root.rotation.set(0, 0, 0);
+        emma.vrm.scene.visible = true;
+        emma.vrm.scene.position.set(-0.55, 0, 0);
+        emma.vrm.scene.rotation.set(0, 0, 0);
         emma.session.resetPose();
         solveCase32EmmaGamingFrame(
           emma.session,
@@ -366,7 +358,7 @@ export class StudioLiveShowcaseController {
       rightHandDistM = resVrm.primaryHand?.anchorPosErrorM ?? 0;
       activeSummary = `Case32 Scene3 (Emma Crossleg: play_two_hands · frame=${f32})`;
     } else if (mode === "studio_walk_street_to_surface") {
-      const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
+      const sarah = this.ensureCompanionVrmLoaded("sarah_vrm", "/models/Seed-san.vrm");
       const fTimeline = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 240);
       const makeNavCatalog = (x: number): { catalog: StudioSetAnchorCatalog; surf: StudioSurfaceAnchor } => {
         const surf: StudioSurfaceAnchor = {
@@ -392,12 +384,12 @@ export class StudioLiveShowcaseController {
         return { catalog, surf };
       };
       if (sarah) {
-        sarah.root.visible = true;
-        const navPoly = makeNavCatalog(-0.62);
+        sarah.vrm.scene.visible = true;
+        const navCompanion = makeNavCatalog(-0.62);
         solveStudioNavigationAndInteractionFrame({
           sessionOrAvatar: sarah.session,
-          catalog: navPoly.catalog,
-          surfaceAnchor: navPoly.surf,
+          catalog: navCompanion.catalog,
+          surfaceAnchor: navCompanion.surf,
           objectMesh: this.walkPhonePoly,
           profile: "slop_smartphone",
           action: "call_ear",
@@ -421,11 +413,11 @@ export class StudioLiveShowcaseController {
       rightHandDistM = resVrm.interaction?.primaryHand?.anchorPosErrorM ?? 0;
       activeSummary = `Étape 1 Navigation (${resVrm.phase} · Posture=${resVrm.appliedPosture} · dist=${resVrm.distanceTraveledM.toFixed(2)}m)`;
     } else if (mode === "studio_sleep_and_counter_handover") {
-      const sarah = this.ensurePolyforkLoaded("/models/polyfork/sarah.glb", "sarah_polyfork");
-      const owner = this.ensurePolyforkLoaded("/models/polyfork/owner.glb", "owner_polyfork");
+      const sarah = this.ensureCompanionVrmLoaded("sarah_vrm", "/models/Seed-san.vrm");
+      const owner = this.ensureCompanionVrmLoaded("owner_vrm", "/models/VRM1_Constraint_Twist_Sample.vrm", 0xf59e0b);
       const fHandover = Math.round((frameIdx / Math.max(1, totalFrames - 1)) * 180);
       if (sarah) {
-        sarah.root.visible = true;
+        sarah.vrm.scene.visible = true;
         placeOnStudioPostureAnchor(sarah.session, {
           id: "bed-sleep-showcase",
           action: "sleep",
@@ -434,7 +426,7 @@ export class StudioLiveShowcaseController {
         });
       }
       if (owner) {
-        owner.root.visible = true;
+        owner.vrm.scene.visible = true;
         const ho = placeAndSolveCounterHandover({
           donorSessionOrAvatar: owner.session,
           receiverSessionOrAvatar: vrmSession,
@@ -456,7 +448,7 @@ export class StudioLiveShowcaseController {
         activeSummary = `Étape 2 Lit (Sleep) + Comptoir Handover (owner=${ho.handover.owner} · state=${ho.handover.state})`;
       }
     } else {
-      const owner = this.ensurePolyforkLoaded("/models/polyfork/owner.glb", "owner_polyfork");
+      const owner = this.ensureCompanionVrmLoaded("owner_vrm", "/models/VRM1_Constraint_Twist_Sample.vrm", 0xf59e0b);
       const items: Array<{ profile: string; action: InteractionActionId }> = [
         { profile: "slop_smartphone", action: "text_view" },
         { profile: "mug", action: "drink_handle" },
@@ -467,7 +459,7 @@ export class StudioLiveShowcaseController {
       const idx = Math.floor((frameIdx / Math.max(1, totalFrames)) * items.length) % items.length;
       const chosen = items[idx];
       if (owner) {
-        owner.root.visible = true;
+        owner.vrm.scene.visible = true;
         placeAndSolveOnStudioSurface({
           sessionOrAvatar: owner.session,
           surfaceAnchor: this.herytReceptionSurface,
@@ -524,7 +516,7 @@ export class StudioLiveShowcaseController {
       leftHandToKeyboardDistM: leftHandDistM,
       rightHandToKeyboardDistM: rightHandDistM,
       smartphoneAttachedToHand: true,
-      activeInteractions: [activeSummary, "Polyfork (Gauche) + VRM (Droite)"],
+      activeInteractions: [activeSummary, "VRM (Gauche) + VRM (Droite)"],
     };
   }
 }

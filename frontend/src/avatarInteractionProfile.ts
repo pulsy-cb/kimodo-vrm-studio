@@ -658,7 +658,7 @@ export function evaluateHandPhalangeCapsulesWorld(
     });
   }
 
-  // Fallback for rigid hands without finger bones (e.g. Polyfork / Mixamo 31-joint rigs):
+  // Fallback for VRM avatars without optional finger bones:
   // emit a single palm capsule along the hand's distal axis so contact telemetry still measures palm-to-object clearance.
   if (out.length === 0) {
     const handBoneName = side === "right" ? VRMHumanBoneName.RightHand : VRMHumanBoneName.LeftHand;

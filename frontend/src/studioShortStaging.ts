@@ -794,7 +794,7 @@ export function evaluateStagingFrame(options: {
 
   for (const [actorId, actor] of Object.entries(runtime.actors)) {
     if (!visibleInHierarchy(actor.root)) continue;
-    const hum = actor.session.host.humanoid;
+    const hum = actor.session.vrm.humanoid;
     const bonePos = (name: string): THREE.Vector3 | undefined =>
       hum.getNormalizedBoneNode(name as never)?.getWorldPosition(new THREE.Vector3());
     const q = actor.root.getWorldQuaternion(new THREE.Quaternion());

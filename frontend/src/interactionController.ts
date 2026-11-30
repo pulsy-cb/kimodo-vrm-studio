@@ -583,6 +583,136 @@ export class InteractionController {
         }
       }
 
+      // 3b. Generic object interaction resolver for any non-hardcoded object (`mug`, `gamepad`, `sheet`, `desk_button`, custom props...)
+      const LEGACY_OBJECTS = new Set(["smartphone", "laptop", "chair", "bed"]);
+      const resolveGenericProp = (objId: string): THREE.Object3D | null => {
+        if (objId === "mug") return props.mugMesh;
+        if (objId === "gamepad") return props.gamepadMesh;
+        if (objId === "sheet") return props.sheetMesh;
+        if (objId === "desk_button") return props.deskButtonGroup;
+        if (objId === "custom" || objId === "custom_prop") return props.customPropMesh;
+        return vrmA.scene.parent?.getObjectByName(objId) ?? null;
+      };
+
+      // Pre-pass: keep generic prop visibility and rest/released pose deterministic on any timeline seek
+      const genericTargetIds = Array.from(
+        new Set(events.map((e) => e.target_object).filter((id): id is string => Boolean(id) && !LEGACY_OBJECTS.has(id))),
+      );
+      for (const objId of genericTargetIds) {
+        const propObj = resolveGenericProp(objId);
+        if (!propObj) continue;
+        const graspEv = events.find(
+          (e) => (e.type === "grasp" || e.type === "grab") && e.target_object === objId,
+        );
+        const releaseEv = events.find((e) => e.type === "release" && e.target_object === objId);
+        if (graspEv && frameIdx < graspEv.start_frame) {
+          propObj.visible = true;
+          if (propObj.userData.restPosition instanceof THREE.Vector3) {
+            propObj.position.copy(propObj.userData.restPosition);
+          }
+          if (propObj.userData.restQuaternion instanceof THREE.Quaternion) {
+            propObj.quaternion.copy(propObj.userData.restQuaternion);
+          }
+        } else if (releaseEv && frameIdx >= releaseEv.start_frame) {
+          if (releaseEv.action === "stow_pocket" || releaseEv.target_zone === "at_waist") {
+            propObj.visible = false;
+          } else {
+            propObj.visible = true;
+            if (releaseEv.target_position && releaseEv.target_position.length === 3) {
+              propObj.position.set(
+                releaseEv.target_position[0],
+                releaseEv.target_position[1],
+                releaseEv.target_position[2],
+              );
+            }
+          }
+        }
+      }
+
+      const genericGraspEvents = events.filter(
+        (e) => (e.type === "grasp" || e.type === "grab" || e.type === "touch") && !LEGACY_OBJECTS.has(e.target_object),
+      );
+      for (const ev of genericGraspEvents) {
+        const reachStart = ev.start_frame - 15;
+        const retractEnd = ev.end_frame + 15;
+        if (frameIdx < reachStart || frameIdx > retractEnd) continue;
+
+        const propObj = resolveGenericProp(ev.target_object);
+        const matchingRelease =
+          ev.type !== "touch"
+            ? events.find(
+                (r) => r.type === "release" && r.target_object === ev.target_object && r.start_frame >= ev.start_frame,
+              )
+            : undefined;
+        const isStowedNow =
+          Boolean(matchingRelease) &&
+          frameIdx >= (matchingRelease?.start_frame ?? Infinity) &&
+          (matchingRelease?.action === "stow_pocket" || matchingRelease?.target_zone === "at_waist");
+        if (propObj && !isStowedNow) {
+          propObj.visible = true;
+        }
+
+        const isLeft = ev.hand === "left";
+        const upperBone = isLeft ? VRMHumanBoneName.LeftUpperArm : VRMHumanBoneName.RightUpperArm;
+        const lowerBone = isLeft ? VRMHumanBoneName.LeftLowerArm : VRMHumanBoneName.RightLowerArm;
+        const handBone = isLeft ? VRMHumanBoneName.LeftHand : VRMHumanBoneName.RightHand;
+
+        const wIn = smoothstep(reachStart, ev.start_frame, frameIdx);
+        const wOut = 1.0 - smoothstep(ev.end_frame, retractEnd, frameIdx);
+        const ikW = Math.min(wIn, wOut);
+        if (ikW <= 0.005) continue;
+
+        const basePos = ev.target_position
+          ? new THREE.Vector3(...ev.target_position)
+          : propObj
+            ? propObj.getWorldPosition(new THREE.Vector3())
+            : new THREE.Vector3(0, 0.85, -0.8);
+
+        let handGoal = basePos.clone();
+        if (ev.type !== "touch") {
+          const holdEv = events.find(
+            (h) => (h.type === "hold_at" || h.type === "hold_ear") && h.target_object === ev.target_object && frameIdx >= h.start_frame && frameIdx <= h.end_frame,
+          );
+          if (holdEv?.target_position) {
+            const holdAlpha = smoothstep(holdEv.start_frame, Math.min(holdEv.end_frame, holdEv.start_frame + 12), frameIdx);
+            handGoal.lerp(new THREE.Vector3(...holdEv.target_position), holdAlpha);
+          } else if (matchingRelease?.target_position) {
+            const moveStart = Math.max(ev.start_frame + 10, matchingRelease.start_frame - 20);
+            if (frameIdx >= moveStart) {
+              const relAlpha = smoothstep(moveStart, matchingRelease.start_frame, frameIdx);
+              handGoal.lerp(new THREE.Vector3(...matchingRelease.target_position), relAlpha);
+            }
+          }
+        }
+
+        assistUpperBodyReach(vrmA, upperBone, lowerBone, handBone, handGoal, ikW);
+        const pole = new THREE.Vector3(
+          handGoal.x + (isLeft ? -0.25 : 0.25),
+          handGoal.y - 0.12,
+          handGoal.z + 0.25,
+        );
+        solveVrmTwoBoneIk(vrmA, upperBone, lowerBone, handBone, handGoal, pole, ikW);
+
+        if (!isLeft && ev.type !== "touch") {
+          applyRightHandGripCurl(vrmA, ikW * 0.9);
+          activeGripStrength = Math.max(activeGripStrength, ikW * 0.9);
+        }
+        vrmA.update(0);
+        vrmA.scene.updateMatrixWorld(true);
+
+        if (propObj && ev.type !== "touch" && frameIdx >= ev.start_frame && frameIdx <= ev.end_frame && !isStowedNow) {
+          const handNode = vrmA.humanoid.getNormalizedBoneNode(handBone);
+          if (handNode) {
+            const palmWorld = handNode.getWorldPosition(new THREE.Vector3());
+            const palmQuat = handNode.getWorldQuaternion(new THREE.Quaternion());
+            const offset = new THREE.Vector3(isLeft ? 0.04 : -0.04, -0.02, 0.02).applyQuaternion(palmQuat);
+            propObj.position.copy(palmWorld).add(offset);
+            propObj.quaternion.copy(palmQuat);
+          }
+        }
+        activeInteractions.push(`${ev.type}:${ev.target_object}(w=${ikW.toFixed(2)})`);
+      }
+
       // 4. Floor anti-penetration clamp on standing/walking frames
       if (!isSittingOrLying && hipsNode) {
         const lFootNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftFoot);

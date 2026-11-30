@@ -281,12 +281,22 @@ class InteractionEventSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["grab", "hold_ear", "release", "typing", "sit", "lie"] = Field(...)
-    target_object: Literal["smartphone", "laptop", "chair", "bed", "desk"] = Field(...)
+    type: str = Field(..., min_length=1, max_length=64)
+    target_object: str = Field(..., min_length=1, max_length=128)
     hand: Optional[Literal["left", "right", "both"]] = Field(default=None)
     start_frame: int = Field(..., ge=0, le=450)
     end_frame: int = Field(..., ge=0, le=450)
     target_position: Optional[List[float]] = Field(default=None, min_length=3, max_length=3)
+    grip_family: Optional[Literal["power_wrap", "pinch", "handle_hook", "lateral_side", "two_hand", "surface_press"]] = Field(default=None)
+    target_zone: Optional[str] = Field(default=None, max_length=64)
+    action: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("type", "target_object")
+    @classmethod
+    def check_safe_ident(cls, v: str) -> str:
+        if not SAFE_ID_RE.match(v):
+            raise ValueError(f"Identifier {v!r} must match {SAFE_ID_RE.pattern}.")
+        return v
 
 
 class GenerationRequest(BaseModel):

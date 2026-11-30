@@ -2,7 +2,7 @@
  * End-to-End Verification of Steps 1, 2, and 3:
  * - Étape 1: Continuous Street/Sidewalk -> Front Door -> Room -> Furniture Surface -> Object Interaction
  *            (`buildStudioRouteToSurface`, `applyStudioWalkingGait`, `solveStudioNavigationAndInteractionFrame`)
- *            on BOTH Polyfork (`sarah.glb`) AND VRM (`Twist.vrm`).
+ *            on BOTH VRM avatars (`Seed-san.vrm` AND `VRM1_Constraint_Twist_Sample.vrm`).
  * - Étape 2: Supine `"sleep"` posture on bed anchors (`placeOnStudioPostureAnchor`) +
  *            Two-Avatar Counter/Island Handover (`placeAndSolveCounterHandover` across `kitchen-island-47f4c8`
  *            and `reception-desk-3d6913`).
@@ -20,6 +20,7 @@ const OUT_PNG = path.resolve(".local/generalization/steps_1_2_3_verification.png
 fs.mkdirSync(path.dirname(OUT_PNG), { recursive: true });
 
 const browser = await chromium.launch({
+  ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
   headless: true,
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"],
 });
@@ -32,28 +33,23 @@ await page.waitForFunction(() => window.__KIMODO_STUDIO__?.ready, { timeout: 450
 
 const report = await page.evaluate(async () => {
   window.__KIMODO_STUDIO__.setPlaying(false);
-  const { THREE, scene, camera, renderer, slotA, slotB, GLTFLoader, interactionApi: api } =
+  const { THREE, scene, camera, renderer, slotA, slotB, loadVrmAvatar, interactionApi: api } =
     window.__KIMODO_STUDIO__._debug;
 
   if (slotB?.vrm?.scene) slotB.vrm.scene.visible = false;
   const vrmA = slotA.vrm;
-  const vrmB = slotB?.vrm ?? slotA.vrm;
   vrmA.scene.visible = true;
 
-  const loader = new GLTFLoader();
-  const loadPoly = async (url) => {
-    const gltf = await loader.loadAsync(url);
-    gltf.scene.traverse((o) => {
-      if (/attach-(left|right)hand/.test(o.name)) o.visible = false;
-    });
-    return gltf.scene;
+  const loadVrmActor = async (url, tint) => {
+    const { vrm } = await loadVrmAvatar(url, tint);
+    scene.add(vrm.scene);
+    return vrm;
   };
 
-  const sarahRoot = await loadPoly("/models/polyfork/sarah.glb");
-  const leoRoot = await loadPoly("/models/polyfork/leo.glb");
-  const emmaRoot = await loadPoly("/models/polyfork/emma.glb");
-  const ownerRoot = await loadPoly("/models/polyfork/owner.glb");
-  scene.add(sarahRoot, leoRoot, emmaRoot, ownerRoot);
+  const sarahVrm = await loadVrmActor("/models/Seed-san.vrm");
+  const leoVrm = await loadVrmActor("/models/Seed-san.vrm", 0x38bdf8);
+  const emmaVrm = await loadVrmActor("/models/Seed-san.vrm", 0xa855f7);
+  const ownerVrm = await loadVrmActor("/models/VRM1_Constraint_Twist_Sample.vrm", 0xf59e0b);
 
   // Build synthetic studio set catalog matching `herytstory-house-1` + `shared-reception`
   const mockSetGroup = new THREE.Group();
@@ -104,15 +100,15 @@ const report = await page.evaluate(async () => {
   const phoneVrm = api.createSlopSmartphoneProp();
   scene.add(phonePoly, phoneVrm);
 
-  const sessionSarahPoly = new api.InteractionSession(sarahRoot, "sarah_poly", "Sarah_Polyfork");
+  const sessionSarahVrm = new api.InteractionSession(sarahVrm, "sarah_vrm", "Sarah_VRM");
   const sessionVrmA = new api.InteractionSession(vrmA, "vrm_a", "VRM_A");
 
-  const step1PolyTimeline = [];
+  const step1CompanionTimeline = [];
   const step1VrmTimeline = [];
 
   for (const f of [0, 30, 60, 89, 98, 165, 200]) {
-    const rPoly = api.solveStudioNavigationAndInteractionFrame({
-      sessionOrAvatar: sessionSarahPoly,
+    const rSarah = api.solveStudioNavigationAndInteractionFrame({
+      sessionOrAvatar: sessionSarahVrm,
       catalog,
       surfaceAnchor: coffeeAnchor,
       objectMesh: phonePoly,
@@ -122,18 +118,18 @@ const report = await page.evaluate(async () => {
       walkFrames: 90,
       transitionFrames: 18,
     });
-    const natPoly = api.enforceAnatomicalPostureNaturalness(sessionSarahPoly.vrm);
-    step1PolyTimeline.push({
+    const natSarah = api.enforceAnatomicalPostureNaturalness(sessionSarahVrm.vrm);
+    step1CompanionTimeline.push({
       frame: f,
-      phase: rPoly.phase,
-      posture: rPoly.appliedPosture,
-      distTraveledM: Number(rPoly.distanceTraveledM.toFixed(2)),
-      totalRouteM: Number(rPoly.route.totalLengthM.toFixed(2)),
-      pos: rPoly.actorWorldPosition.toArray().map((x) => Number(x.toFixed(2))),
-      state: rPoly.interaction?.state ?? null,
-      feasible: rPoly.interaction?.feasible ?? true,
-      errMm: Number(((rPoly.interaction?.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
-      allNatural: natPoly.isNatural,
+      phase: rSarah.phase,
+      posture: rSarah.appliedPosture,
+      distTraveledM: Number(rSarah.distanceTraveledM.toFixed(2)),
+      totalRouteM: Number(rSarah.route.totalLengthM.toFixed(2)),
+      pos: rSarah.actorWorldPosition.toArray().map((x) => Number(x.toFixed(2))),
+      state: rSarah.interaction?.state ?? null,
+      feasible: rSarah.interaction?.feasible ?? true,
+      errMm: Number(((rSarah.interaction?.primaryHand?.anchorPosErrorM ?? 0) * 1000).toFixed(2)),
+      allNatural: natSarah.isNatural,
     });
 
     const rVrm = api.solveStudioNavigationAndInteractionFrame({
@@ -163,26 +159,26 @@ const report = await page.evaluate(async () => {
   }
 
   // =========================================================================
-  // STEP 2A: SUPINE "SLEEP" POSTURE ON BED ANCHORS (POLYFORK + VRM)
+  // STEP 2A: SUPINE "SLEEP" POSTURE ON BED ANCHORS (SEED-SAN + TWIST VRM)
   // =========================================================================
   const sleepAnchor = catalog.postureAnchors.find((a) => a.action === "sleep");
-  const sleepPoly = api.placeOnStudioPostureAnchor(sessionSarahPoly, sleepAnchor);
-  const hipsPoly = sessionSarahPoly.host.humanoid.getNormalizedBoneNode("hips").getWorldPosition(new THREE.Vector3());
-  const headPoly = sessionSarahPoly.host.humanoid.getNormalizedBoneNode("head").getWorldPosition(new THREE.Vector3());
-  const natSleepPoly = api.enforceAnatomicalPostureNaturalness(sessionSarahPoly.vrm);
+  const sleepSarah = api.placeOnStudioPostureAnchor(sessionSarahVrm, sleepAnchor);
+  const hipsSarah = sessionSarahVrm.vrm.humanoid.getNormalizedBoneNode("hips").getWorldPosition(new THREE.Vector3());
+  const headSarah = sessionSarahVrm.vrm.humanoid.getNormalizedBoneNode("head").getWorldPosition(new THREE.Vector3());
+  const natSleepSarah = api.enforceAnatomicalPostureNaturalness(sessionSarahVrm.vrm);
 
   const sleepVrm = api.placeOnStudioPostureAnchor(sessionVrmA, sleepAnchor);
-  const hipsVrm = sessionVrmA.host.humanoid.getNormalizedBoneNode("hips").getWorldPosition(new THREE.Vector3());
-  const headVrm = sessionVrmA.host.humanoid.getNormalizedBoneNode("head").getWorldPosition(new THREE.Vector3());
+  const hipsVrm = sessionVrmA.vrm.humanoid.getNormalizedBoneNode("hips").getWorldPosition(new THREE.Vector3());
+  const headVrm = sessionVrmA.vrm.humanoid.getNormalizedBoneNode("head").getWorldPosition(new THREE.Vector3());
   const natSleepVrm = api.enforceAnatomicalPostureNaturalness(sessionVrmA.vrm);
 
   const step2Sleep = {
-    polyfork: {
-      appliedPosture: sleepPoly.appliedPosture,
-      hipsY: Number(hipsPoly.y.toFixed(3)),
-      headY: Number(headPoly.y.toFixed(3)),
-      horizontalSpanM: Number(Math.hypot(headPoly.x - hipsPoly.x, headPoly.z - hipsPoly.z).toFixed(3)),
-      allNatural: natSleepPoly.isNatural,
+    seedSan: {
+      appliedPosture: sleepSarah.appliedPosture,
+      hipsY: Number(hipsSarah.y.toFixed(3)),
+      headY: Number(headSarah.y.toFixed(3)),
+      horizontalSpanM: Number(Math.hypot(headSarah.x - hipsSarah.x, headSarah.z - hipsSarah.z).toFixed(3)),
+      allNatural: natSleepSarah.isNatural,
     },
     vrm: {
       appliedPosture: sleepVrm.appliedPosture,
@@ -194,7 +190,7 @@ const report = await page.evaluate(async () => {
   };
 
   // =========================================================================
-  // STEP 2B: COUNTER HANDOVER (DONOR POLYFORK -> RECEIVER VRM ACROSS ISLAND)
+  // STEP 2B: COUNTER HANDOVER (DONOR VRM -> RECEIVER VRM ACROSS ISLAND)
   // =========================================================================
   const islandAnchor = catalog.surfaceAnchors.find((s) => s.assetId === "kitchen-island-47f4c8");
   const sheetMesh = new THREE.Mesh(
@@ -203,11 +199,11 @@ const report = await page.evaluate(async () => {
   );
   scene.add(sheetMesh);
 
-  const sessionOwnerPoly = new api.InteractionSession(ownerRoot, "owner_poly", "Owner_Polyfork");
+  const sessionOwnerVrm = new api.InteractionSession(ownerVrm, "owner_vrm", "Owner_VRM");
   const step2HandoverFrames = [];
   for (const f of [40, 75, 90, 100, 130]) {
     const ho = api.placeAndSolveCounterHandover({
-      donorSessionOrAvatar: sessionOwnerPoly,
+      donorSessionOrAvatar: sessionOwnerVrm,
       receiverSessionOrAvatar: sessionVrmA,
       surfaceAnchor: islandAnchor,
       objectMesh: sheetMesh,
@@ -238,7 +234,7 @@ const report = await page.evaluate(async () => {
   // Scene 1 via bridge
   const s1Bridge = api.applyKimodoInteractionToSlopRuntime(
     {
-      cast: [{ id: "char_sarah", root: sarahRoot }],
+      cast: [{ id: "char_sarah", root: sarahVrm.scene, vrm: sarahVrm }],
       props: [{ def: { id: "prop_smartphone", kind: "smartphone", actor: "char_sarah", position: [0, 0, 0] }, root: phonePoly }],
     },
     {
@@ -251,7 +247,7 @@ const report = await page.evaluate(async () => {
   // Scene 2 via bridge
   const s2Bridge = api.applyKimodoInteractionToSlopRuntime(
     {
-      cast: [{ id: "char_leo", root: leoRoot }],
+      cast: [{ id: "char_leo", root: leoVrm.scene, vrm: leoVrm }],
       props: [
         { def: { id: "prop_clavier", kind: "keyboard", position: [4.15, 0.759, 2.58], rotation: [0, Math.PI, 0], socket: "world" }, root: kbProp },
         { def: { id: "prop_souris", kind: "mouse", position: [3.85, 0.785, 2.72], socket: "world" }, root: mouseProp },
@@ -268,7 +264,7 @@ const report = await page.evaluate(async () => {
   // Scene 3 via bridge
   const s3Bridge = api.applyKimodoInteractionToSlopRuntime(
     {
-      cast: [{ id: "char_emma", root: emmaRoot }],
+      cast: [{ id: "char_emma", root: emmaVrm.scene, vrm: emmaVrm }],
       props: [
         { def: { id: "prop_manette", kind: "controller", actor: "char_emma", position: [0, 0, 0], socket: "RightHand" }, root: emmaCtrlProp },
         { def: { id: "prop_casque_emma", kind: "headset", actor: "char_emma", position: [0, 0.005, 0], socket: "Head" }, root: emmaHeadsetProp },
@@ -282,17 +278,17 @@ const report = await page.evaluate(async () => {
   );
 
   // Position all actors in a clean showcase tableau for the verification screenshot:
-  // - Center: Owner (Polyfork) handing sheet across the kitchen island to VRM_A at frame 90
-  // - Left: Sarah (Polyfork) sleeping on the bed anchor
-  // - Right: Emma (Polyfork) cross-legged playing gamepad
-  api.placeOnStudioPostureAnchor(sessionSarahPoly, {
+  // - Center: Owner (VRM) handing sheet across the kitchen island to VRM_A at frame 90
+  // - Left: Sarah (VRM) sleeping on the bed anchor
+  // - Right: Emma (VRM) cross-legged playing gamepad
+  api.placeOnStudioPostureAnchor(sessionSarahVrm, {
     id: "showcase-bed",
     action: "sleep",
     position: [-1.6, 0.52, 0.0],
     heading: 0,
   });
   api.placeAndSolveCounterHandover({
-    donorSessionOrAvatar: sessionOwnerPoly,
+    donorSessionOrAvatar: sessionOwnerVrm,
     receiverSessionOrAvatar: sessionVrmA,
     surfaceAnchor: {
       id: "showcase-island",
@@ -308,12 +304,12 @@ const report = await page.evaluate(async () => {
     profile: "sheet",
     frame: 90,
   });
-  emmaRoot.position.set(1.5, 0, 0.2);
-  emmaRoot.rotation.set(0, 0, 0);
-  const sessionEmma = new api.InteractionSession(emmaRoot, "emma_poly", "Emma_Polyfork");
+  emmaVrm.scene.position.set(1.5, 0, 0.2);
+  emmaVrm.scene.rotation.set(0, 0, 0);
+  const sessionEmma = new api.InteractionSession(emmaVrm, "emma_vrm", "Emma_VRM");
   api.solveCase32EmmaGamingFrame(sessionEmma, { controller: emmaCtrlProp, headset: emmaHeadsetProp }, 90);
 
-  leoRoot.visible = false;
+  leoVrm.scene.visible = false;
   mockSetGroup.visible = false;
   phonePoly.visible = false;
   phoneVrm.visible = false;
@@ -327,7 +323,7 @@ const report = await page.evaluate(async () => {
   renderer.render(scene, camera);
 
   return {
-    step1PolyTimeline,
+    step1CompanionTimeline,
     step1VrmTimeline,
     step2Sleep,
     step2HandoverFrames,
@@ -359,8 +355,8 @@ assert.equal(errs.length, 0, `Unexpected page errors: ${errs.join("; ")}`);
 
 // Assertions for Step 1 (Navigation + Interaction)
 for (const [label, timeline] of [
-  ["Polyfork", report.step1PolyTimeline],
-  ["VRM", report.step1VrmTimeline],
+  ["Seed-san", report.step1CompanionTimeline],
+  ["Twist", report.step1VrmTimeline],
 ]) {
   assert.equal(timeline[0].phase, "walking_from_street", `${label} frame 0 should be walking_from_street`);
   assert.ok(timeline[0].totalRouteM > 10, `${label} route length > 10m`);

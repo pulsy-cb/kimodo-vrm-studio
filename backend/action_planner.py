@@ -595,15 +595,17 @@ def compile_symbolic_plan_to_kimodo(
     plan: SymbolicActionPlan,
     scene: SceneStateInput,
     req: PlanRequest,
+    prefix_keyframes: Optional[List[FullBodyKeyframeInput]] = None,
 ) -> Tuple[GenerationRequest, int]:
     """Compile any `SymbolicActionPlan` into a sparse-keyframe `GenerationRequest` for Kimodo + VRM."""
     fps = 30
     segments: List[SegmentPrompt] = []
     waypoints: List[List[float]] = []
     end_effectors: List[EndEffectorConstraintInput] = []
-    full_body_keyframes: List[FullBodyKeyframeInput] = []
+    full_body_keyframes: List[FullBodyKeyframeInput] = list(prefix_keyframes or [])
     interaction_events: List[InteractionEventSpec] = []
 
+    prefix_end_frame = max((kf.frame for kf in full_body_keyframes), default=-1)
     cur_x = float(scene.avatar_position[0])
     cur_z = float(scene.avatar_position[2])
     cur_yaw = float(scene.avatar_yaw)
@@ -612,9 +614,12 @@ def compile_symbolic_plan_to_kimodo(
     held_object_rest_pos: Optional[List[float]] = None
     cur_time = 0.0
     cur_frame = 0
-    sparse_count = 0
+    sparse_count = len(full_body_keyframes)
 
-    waypoints.append([0, round(cur_x, 3), round(cur_z, 3), round(cur_yaw, 4)])
+    if prefix_end_frame < 0:
+        waypoints.append([0, round(cur_x, 3), round(cur_z, 3), round(cur_yaw, 4)])
+    else:
+        waypoints.append([prefix_end_frame + 1, round(cur_x, 3), round(cur_z, 3), round(cur_yaw, 4)])
 
     for step_idx, step in enumerate(plan.steps):
         dur = float(step.duration_sec)
@@ -1107,4 +1112,168 @@ async def plan_autonomous_action(req: PlanRequest) -> PlanResponse:
         kimodo_request=kimodo_req,
         sparse_keyframe_count=sparse_count,
         warnings=warnings,
+    )
+
+
+class PlanRefineRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    instruction: str = Field(..., min_length=2, max_length=800)
+    scene: Optional[SceneStateInput] = None
+    symbolic_plan: SymbolicActionPlan
+    audit_issues: List[Dict[str, Any]] = Field(default_factory=list)
+    audit_metrics: Dict[str, float] = Field(default_factory=dict)
+    model_variant: Literal["soma", "smplx"] = "soma"
+    diffusion_steps: int = Field(default=100, ge=10, le=150)
+    cfg_weight: float = Field(default=2.0, ge=0.5, le=8.0)
+    seed: int = Field(default=42, ge=0, le=999999)
+    use_llm: bool = True
+
+
+class PlanRefineResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    refiner_source: Literal["llm_agent", "deterministic_fallback"]
+    llm_model: Optional[str] = None
+    llm_latency_ms: Optional[float] = None
+    agent_reasoning: str
+    symbolic_plan: SymbolicActionPlan
+    kimodo_request: GenerationRequest
+    sparse_keyframe_count: int
+
+
+def _refine_plan_deterministic(
+    plan: SymbolicActionPlan,
+    audit_issues: List[Dict[str, Any]],
+) -> Tuple[SymbolicActionPlan, str]:
+    """Deterministic corrective fallback when LLM refinement is disabled or unavailable."""
+    steps = [s.model_copy(deep=True) for s in plan.steps]
+    codes = {str(i.get("code") or "") for i in audit_issues}
+    reasons: List[str] = []
+
+    if "WRIST_TWIST_EXCESSIVE" in codes:
+        for s in steps:
+            if s.kind in ("grasp", "hold_or_use", "stow", "place_on"):
+                s.duration_sec = min(5.5, round(s.duration_sec + 0.5, 2))
+                base_hint = s.prompt_hint or f"Performing {s.kind} smoothly."
+                if "natural wrist" not in base_hint.lower():
+                    s.prompt_hint = f"{base_hint} Keep forearm and wrist naturally aligned without twisting."
+        reasons.append("Extended grasp/stow durations and added natural-wrist alignment cues.")
+
+    if "FURNITURE_COLLISION" in codes:
+        for s in steps:
+            if s.kind == "walk_to":
+                s.action = "walk_around"
+                if s.prompt_hint and "around" not in s.prompt_hint.lower():
+                    s.prompt_hint = f"{s.prompt_hint} Skirt cleanly around furniture obstacles."
+        reasons.append("Switched walk_to steps to obstacle-avoiding walk_around.")
+
+    if "OUT_OF_REACH" in codes:
+        new_steps: List[SymbolicActionStep] = []
+        for idx, s in enumerate(steps):
+            if s.kind in ("grasp", "touch") and s.target_object and (idx == 0 or steps[idx - 1].kind != "walk_to"):
+                new_steps.append(SymbolicActionStep(kind="walk_to", target_object=s.target_object, duration_sec=2.0))
+            new_steps.append(s)
+        steps = new_steps[:6]
+        reasons.append("Inserted walk_to approach before out-of-reach grasp/touch.")
+
+    if not reasons:
+        reasons.append("Preserved symbolic plan (no actionable audit issues).")
+
+    return SymbolicActionPlan(steps=steps), " ".join(reasons)
+
+
+async def refine_plan_with_llm_agent(
+    req: PlanRefineRequest,
+    prefix_keyframes: Optional[List[FullBodyKeyframeInput]] = None,
+) -> PlanRefineResponse:
+    """Act as a corrective agent: inspect audit issues (wrist twist, collisions, reach) and refine the symbolic plan."""
+    scene = req.scene or SceneStateInput()
+    refiner_source: Literal["llm_agent", "deterministic_fallback"] = "deterministic_fallback"
+    llm_model: Optional[str] = None
+    llm_latency_ms: Optional[float] = None
+    reasoning = ""
+    refined_plan: Optional[SymbolicActionPlan] = None
+
+    if req.use_llm:
+        try:
+            _load_dotenv_if_present()
+            base_url = os.environ.get("PLANNER_LLM_BASE_URL", "").strip().rstrip("/")
+            api_key = os.environ.get("PLANNER_LLM_API_KEY", "").strip()
+            model = os.environ.get("PLANNER_LLM_MODEL", "").strip()
+            if not base_url or not api_key or not model:
+                raise RuntimeError("LLM planner environment variables not configured.")
+
+            sys_prompt = (
+                _build_planner_system_prompt(scene)
+                + "\n\nYou are now acting as a CORRECTIVE MOTION AGENT.\n"
+                "You receive the current symbolic plan AND physical audit issues detected on the generated 3D animation.\n"
+                "Diagnose the cause and return ONLY valid JSON: "
+                '{"reasoning": "brief diagnosis and fix", "steps": [...]}\n'
+                "Repair guidelines:\n"
+                "- For `WRIST_TWIST_EXCESSIVE`: slow down the grasp/stow transition (`duration_sec` +0.5s), choose a gentler `target_zone` (`at_waist` or `in_front_chest`), or switch `hand` if the object is on the opposite side, and explicitly describe a relaxed, natural wrist orientation in `prompt_hint`.\n"
+                "- For `FURNITURE_COLLISION`: use `walk_to` with `action: \"walk_around\"` and avoid placing waypoints near furniture centers.\n"
+                "- For `OUT_OF_REACH`: insert a `walk_to` step toward `target_object` before `grasp`/`touch`.\n"
+            )
+            user_msg = json.dumps(
+                {
+                    "original_instruction": req.instruction,
+                    "current_plan": req.symbolic_plan.model_dump(),
+                    "audit_issues": req.audit_issues,
+                    "audit_metrics": req.audit_metrics,
+                },
+                ensure_ascii=False,
+            )
+            payload = {
+                "model": model,
+                "temperature": 0.15,
+                "max_tokens": 900,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_msg},
+                ],
+            }
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            t0 = time.perf_counter()
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
+                if resp.status_code == 400 and "response_format" in resp.text:
+                    payload.pop("response_format", None)
+                    resp = await client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            llm_latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            llm_model = model
+            parsed = json.loads(_strip_json_fences(data["choices"][0]["message"]["content"]))
+            reasoning = str(parsed.get("reasoning") or "LLM corrective refinement applied.")
+            refined_plan = SymbolicActionPlan.model_validate({"steps": parsed.get("steps", [])})
+            refiner_source = "llm_agent"
+        except Exception as exc:
+            reasoning = f"LLM refiner fallback ({type(exc).__name__}: {exc}). "
+
+    if refined_plan is None:
+        refined_plan, det_reason = _refine_plan_deterministic(req.symbolic_plan, req.audit_issues)
+        reasoning = f"{reasoning}{det_reason}".strip()
+
+    plan_req = PlanRequest(
+        instruction=req.instruction,
+        scene=scene,
+        model_variant=req.model_variant,
+        diffusion_steps=req.diffusion_steps,
+        cfg_weight=req.cfg_weight,
+        seed=req.seed,
+        use_llm=req.use_llm,
+    )
+    kimodo_req, sparse_count = compile_symbolic_plan_to_kimodo(
+        refined_plan, scene, plan_req, prefix_keyframes=prefix_keyframes
+    )
+    return PlanRefineResponse(
+        refiner_source=refiner_source,
+        llm_model=llm_model,
+        llm_latency_ms=llm_latency_ms,
+        agent_reasoning=reasoning,
+        symbolic_plan=refined_plan,
+        kimodo_request=kimodo_req,
+        sparse_keyframe_count=sparse_count,
     )

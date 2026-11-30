@@ -832,6 +832,35 @@ export const LAP_REST_FINGER_PROFILE: FingerCurlProfile = {
   spread: [0.03, 0.01, -0.01, -0.03],
 };
 
+export const PINCH_GRIP_PROFILE: FingerCurlProfile = {
+  // Precision pinch: thumb opposed against index fingertip; middle/ring/little softly curled
+  index: [0.58, 0.72, 0.42],
+  middle: [0.52, 0.62, 0.34],
+  ring: [0.58, 0.68, 0.38],
+  little: [0.62, 0.70, 0.40],
+  thumbOpposition: 0.52,
+  thumbFlexion: [0.28, 0.44, 0.32],
+  spread: [0.01, 0.01, -0.01, -0.02],
+};
+
+export const HANDLE_HOOK_GRIP_PROFILE: FingerCurlProfile = {
+  // Ergonomic wrap around a mug/cup handle
+  index: [0.62, 0.88, 0.60],
+  middle: [0.66, 0.90, 0.62],
+  ring: [0.64, 0.86, 0.58],
+  little: [0.56, 0.78, 0.52],
+  thumbOpposition: 0.38,
+  thumbFlexion: [0.18, 0.26, 0.20],
+  spread: [0.03, 0.01, -0.01, -0.03],
+};
+
+export function getFingerProfileForGripFamily(gripFamily?: string | null): FingerCurlProfile {
+  if (gripFamily === "pinch") return PINCH_GRIP_PROFILE;
+  if (gripFamily === "handle_hook") return HANDLE_HOOK_GRIP_PROFILE;
+  if (gripFamily === "surface_press") return LAP_REST_FINGER_PROFILE;
+  return SMARTPHONE_GRIP_PROFILE;
+}
+
 export function createTypingFingerProfile(frameIdx: number, side: HandSide, oscWeight: number): FingerCurlProfile {
   const phaseOffset = side === "left" ? 0.0 : 1.7;
   const f = frameIdx;
@@ -912,6 +941,80 @@ export function computeSmartphoneAttachedTransform(
   const quaternion = slerpShortestArc(phoneDeskQuat, qPhoneInHand, inHandBlend);
 
   return { position, quaternion, gripCenterWorld };
+}
+
+/**
+ * Compute natural world position and orientation for any generic held object (`pinch`, `handle_hook`,
+ * `power_wrap`, etc.) in the hand's anatomical palm/pinch cradle with C0/C1 attach/release blending.
+ */
+export function computeGenericHeldObjectTransform(
+  vrm: VRM,
+  basis: AnatomicalPalmBasis,
+  restPos: THREE.Vector3,
+  restQuat: THREE.Quaternion,
+  gripFamily: string | null | undefined,
+  frameIdx: number,
+  grabFrame: number,
+  releaseFrame: number,
+  isStowPocket = false,
+): { position: THREE.Vector3; quaternion: THREE.Quaternion; contactCenterWorld: THREE.Vector3 } {
+  const handName = basis.side === "left" ? VRMHumanBoneName.LeftHand : VRMHumanBoneName.RightHand;
+  const handNode = vrm.humanoid.getNormalizedBoneNode(handName);
+  const pWrist = new THREE.Vector3();
+  const qHand = new THREE.Quaternion();
+  if (handNode) {
+    handNode.getWorldPosition(pWrist);
+    handNode.getWorldQuaternion(qHand);
+  }
+
+  const localAnchor =
+    gripFamily === "pinch"
+      ? basis.distalAxisLocal
+          .clone()
+          .multiplyScalar(0.058)
+          .addScaledVector(basis.palmNormalLocal, 0.016)
+          .addScaledVector(basis.radialAxisLocal, 0.014)
+      : basis.gripCenterLocal.clone();
+
+  const contactCenterWorld = localAnchor.applyQuaternion(qHand).add(pWrist);
+  const dWorld = basis.distalAxisLocal.clone().applyQuaternion(qHand).normalize();
+  const nWorld = basis.palmNormalLocal.clone().applyQuaternion(qHand).normalize();
+  const rWorld = basis.radialAxisLocal.clone().applyQuaternion(qHand).normalize();
+
+  let objX: THREE.Vector3;
+  let objY: THREE.Vector3;
+  let objZ: THREE.Vector3;
+
+  if (gripFamily === "pinch") {
+    // Thin sheet / banknote pinched between thumb and index: +X along fingers, +Y along radial axis, +Z palm normal
+    objX = dWorld.clone();
+    objY = rWorld.clone().addScaledVector(objX, -rWorld.dot(objX)).normalize();
+    objZ = new THREE.Vector3().crossVectors(objX, objY).normalize();
+  } else if (gripFamily === "handle_hook") {
+    // Upright vessel (mug/cup): +Y upright along radial axis, +Z along palm normal
+    objY = rWorld.clone();
+    objZ = nWorld.clone().addScaledVector(objY, -nWorld.dot(objY)).normalize();
+    objX = new THREE.Vector3().crossVectors(objY, objZ).normalize();
+  } else {
+    // Default power_wrap / lateral_side / two_hand cradle
+    objY = nWorld.clone();
+    objZ = dWorld.clone().negate();
+    objZ.addScaledVector(objY, -objZ.dot(objY)).normalize();
+    objX = new THREE.Vector3().crossVectors(objY, objZ).normalize();
+  }
+
+  const mObj = new THREE.Matrix4().makeBasis(objX, objY, objZ);
+  const qObjInHand = new THREE.Quaternion().setFromRotationMatrix(mObj).normalize();
+
+  const wIn = smoothstep01(grabFrame, grabFrame + 10, frameIdx);
+  const wOut = isStowPocket ? 1.0 : 1.0 - smoothstep01(Math.max(grabFrame + 1, releaseFrame - 8), releaseFrame, frameIdx);
+  const blend = wIn * wOut;
+
+  return {
+    position: restPos.clone().lerp(contactCenterWorld, blend),
+    quaternion: slerpShortestArc(restQuat, qObjInHand, blend),
+    contactCenterWorld,
+  };
 }
 
 /**

@@ -32,7 +32,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.action_planner import PlanRequest, plan_autonomous_action
+from backend.action_planner import PlanRefineRequest, PlanRequest, plan_autonomous_action, refine_plan_with_llm_agent
+from backend.chunked_motion import ChunkedGenerateRequest, run_chunked_generation
 from backend.motion_audit import MotionAuditRequest, audit_vrm_motion
 from backend.schemas import GraspComputeRequest, compute_grasp_candidates
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
@@ -109,6 +110,22 @@ def create_proxy_app() -> FastAPI:
     @app.post("/api/api/v1/plan")
     async def local_plan_autonomous(req: PlanRequest):
         return await plan_autonomous_action(req)
+
+    @app.post("/api/v1/plan/refine")
+    @app.post("/api/api/v1/plan/refine")
+    async def local_plan_refine(req: PlanRefineRequest):
+        return await refine_plan_with_llm_agent(req)
+
+    @app.post("/api/v1/generate/chunked")
+    @app.post("/api/api/v1/generate/chunked")
+    async def local_generate_chunked(req: ChunkedGenerateRequest, request: Request):
+        is_tunneled = bool(
+            request.headers.get("cf-connecting-ip")
+            or request.headers.get("cf-ray")
+            or request.headers.get("x-forwarded-for")
+        )
+        tok = "" if is_tunneled else (get_local_api_token() or "")
+        return await run_chunked_generation(req, get_modal_api_url(), modal_api_token=tok)
 
     @app.post("/api/v1/audit")
     @app.post("/api/api/v1/audit")

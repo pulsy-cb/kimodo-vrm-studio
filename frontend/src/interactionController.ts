@@ -21,10 +21,16 @@ import {
 import { resolveCharacterObjectCollisions } from "./collisionSystem";
 import {
   AnatomicalPalmBasis,
+  applyAnatomicalFingerCurl,
   captureCleanArmPose,
   computeAnatomicalPalmBasis,
+  computeGenericHeldObjectTransform,
   computeSmartphoneAttachedTransform,
+  DEFAULT_WRIST_LIMITS,
+  getFingerProfileForGripFamily,
+  HandSide,
   regularizeHandWrist,
+  solveArmIkWithPalmOrientation,
 } from "./handGripSystem";
 import {
   adaptObjectProfileToDimensions,
@@ -686,29 +692,100 @@ export class InteractionController {
         }
 
         assistUpperBodyReach(vrmA, upperBone, lowerBone, handBone, handGoal, ikW);
-        const pole = new THREE.Vector3(
-          handGoal.x + (isLeft ? -0.25 : 0.25),
-          handGoal.y - 0.12,
-          handGoal.z + 0.25,
-        );
-        solveVrmTwoBoneIk(vrmA, upperBone, lowerBone, handBone, handGoal, pole, ikW);
+        const side: HandSide = isLeft ? "left" : "right";
+        const basis = computeAnatomicalPalmBasis(vrmA, side);
+        const upperNode = vrmA.humanoid.getNormalizedBoneNode(upperBone);
+        const shoulderWorld = upperNode ? upperNode.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 1.35, 0);
+        const hipsWorld = hipsNode ? hipsNode.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 0.96, 0);
 
-        if (!isLeft && ev.type !== "touch") {
-          applyRightHandGripCurl(vrmA, ikW * 0.9);
-          activeGripStrength = Math.max(activeGripStrength, ikW * 0.9);
+        const desiredDistalWorld = handGoal.clone().sub(shoulderWorld);
+        if (desiredDistalWorld.lengthSq() < 1e-5) {
+          desiredDistalWorld.set(0, 0, -1);
+        } else {
+          desiredDistalWorld.normalize();
+        }
+
+        // Choose an anatomical palm normal that prevents wrist hyper-twisting
+        const isStowTarget =
+          matchingRelease?.action === "stow_pocket" || matchingRelease?.target_zone === "at_waist";
+        const inwardToHip = hipsWorld.clone().sub(handGoal);
+        inwardToHip.y = 0;
+        if (inwardToHip.lengthSq() < 1e-5) {
+          inwardToHip.set(isLeft ? 1 : -1, 0, 0);
+        } else {
+          inwardToHip.normalize();
+        }
+
+        const desiredPalmNormalWorld = new THREE.Vector3(0, -1, 0);
+        if (handGoal.y >= 0.45) {
+          desiredPalmNormalWorld.copy(inwardToHip).add(new THREE.Vector3(0, -0.35, 0)).normalize();
+        }
+        if (isStowTarget && matchingRelease) {
+          const stowBlend = smoothstep(
+            Math.max(ev.start_frame + 6, matchingRelease.start_frame - 20),
+            matchingRelease.start_frame,
+            frameIdx,
+          );
+          desiredPalmNormalWorld.lerp(inwardToHip, stowBlend).normalize();
+        }
+
+        const contactOffsetLocal =
+          ev.grip_family === "pinch"
+            ? basis.distalAxisLocal
+                .clone()
+                .multiplyScalar(0.058)
+                .addScaledVector(basis.palmNormalLocal, 0.016)
+                .addScaledVector(basis.radialAxisLocal, 0.014)
+            : basis.gripCenterLocal.clone();
+
+        const pole = new THREE.Vector3(
+          shoulderWorld.x + (isLeft ? -0.28 : 0.28),
+          Math.min(shoulderWorld.y - 0.15, handGoal.y + 0.18),
+          shoulderWorld.z + 0.22,
+        );
+        solveArmIkWithPalmOrientation(
+          vrmA,
+          basis,
+          handGoal,
+          contactOffsetLocal,
+          pole,
+          desiredDistalWorld,
+          desiredPalmNormalWorld,
+          ikW,
+          DEFAULT_WRIST_LIMITS,
+        );
+
+        if (ev.type !== "touch") {
+          const fingerProfile = getFingerProfileForGripFamily(ev.grip_family);
+          applyAnatomicalFingerCurl(vrmA, basis, fingerProfile, ikW * 0.92);
+          activeGripStrength = Math.max(activeGripStrength, ikW * 0.92);
         }
         vrmA.update(0);
         vrmA.scene.updateMatrixWorld(true);
 
         if (propObj && ev.type !== "touch" && frameIdx >= ev.start_frame && frameIdx <= ev.end_frame && !isStowedNow) {
-          const handNode = vrmA.humanoid.getNormalizedBoneNode(handBone);
-          if (handNode) {
-            const palmWorld = handNode.getWorldPosition(new THREE.Vector3());
-            const palmQuat = handNode.getWorldQuaternion(new THREE.Quaternion());
-            const offset = new THREE.Vector3(isLeft ? 0.04 : -0.04, -0.02, 0.02).applyQuaternion(palmQuat);
-            propObj.position.copy(palmWorld).add(offset);
-            propObj.quaternion.copy(palmQuat);
-          }
+          const restPos =
+            propObj.userData.restPosition instanceof THREE.Vector3
+              ? propObj.userData.restPosition
+              : basePos;
+          const restQuat =
+            propObj.userData.restQuaternion instanceof THREE.Quaternion
+              ? propObj.userData.restQuaternion
+              : new THREE.Quaternion();
+          const releaseFrame = matchingRelease ? matchingRelease.start_frame : ev.end_frame;
+          const tf = computeGenericHeldObjectTransform(
+            vrmA,
+            basis,
+            restPos,
+            restQuat,
+            ev.grip_family,
+            frameIdx,
+            ev.start_frame,
+            releaseFrame,
+            Boolean(isStowTarget),
+          );
+          propObj.position.copy(tf.position);
+          propObj.quaternion.copy(tf.quaternion);
         }
         activeInteractions.push(`${ev.type}:${ev.target_object}(w=${ikW.toFixed(2)})`);
       }

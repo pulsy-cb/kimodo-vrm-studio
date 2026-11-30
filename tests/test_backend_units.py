@@ -522,4 +522,123 @@ def test_obstacle_detour_and_floor_pickup_stow():
     assert len(evidence) >= 1
 
 
+def test_wrist_twist_audit_and_llm_refiner_fallback():
+    import asyncio
+    from backend.action_planner import (
+        PlanRefineRequest,
+        SymbolicActionPlan,
+        SymbolicActionStep,
+        refine_plan_with_llm_agent,
+    )
+    from backend.motion_audit import audit_vrm_motion
+
+    # 110-deg local rightHand rotation during grasp window -> WRIST_TWIST_EXCESSIVE
+    half_rad = math.radians(110.0) * 0.5
+    twisted_q = [0.0, math.sin(half_rad), 0.0, math.cos(half_rad)]
+    vrm_twisted = {
+        "metadata": {"fps": 30},
+        "hips_position": [[0.0, 0.96, -0.52]] * 60,
+        "vrm_humanoid_quats": {
+            "rightHand": [[0.0, 0.0, 0.0, 1.0]] * 20 + [twisted_q] * 25 + [[0.0, 0.0, 0.0, 1.0]] * 15,
+        },
+        "interaction_events": [
+            {"type": "grasp", "target_object": "mug", "hand": "right", "start_frame": 20, "end_frame": 44, "target_position": [-0.38, 0.80, -1.0]}
+        ],
+    }
+    report = audit_vrm_motion(vrm_twisted)
+    assert report.passed is False
+    assert any(i.code == "WRIST_TWIST_EXCESSIVE" for i in report.issues)
+    assert report.metrics["max_wrist_angle_deg"] > 105.0
+
+    plan = SymbolicActionPlan(
+        steps=[
+            SymbolicActionStep(kind="walk_to", target_object="mug", duration_sec=2.0),
+            SymbolicActionStep(kind="grasp", target_object="mug", hand="right", duration_sec=2.0),
+        ]
+    )
+    refined = asyncio.run(
+        refine_plan_with_llm_agent(
+            PlanRefineRequest(
+                instruction="Prends la tasse",
+                symbolic_plan=plan,
+                audit_issues=[i.model_dump() for i in report.issues],
+                audit_metrics=report.metrics,
+                use_llm=False,
+            )
+        )
+    )
+    assert refined.refiner_source == "deterministic_fallback"
+    assert refined.symbolic_plan.steps[1].duration_sec >= 2.5
+    assert "wrist" in (refined.symbolic_plan.steps[1].prompt_hint or "").lower()
+
+
+def test_chunked_split_prefix_ik_and_stitch():
+    from backend.action_planner import (
+        PlanRequest,
+        SceneStateInput,
+        SymbolicActionPlan,
+        SymbolicActionStep,
+        compile_symbolic_plan_to_kimodo,
+    )
+    from backend.chunked_motion import (
+        extract_prefix_keyframes_from_vrm_json,
+        split_plan_into_chunks,
+        stitch_vrm_motions,
+    )
+
+    plan = SymbolicActionPlan(
+        steps=[
+            SymbolicActionStep(kind="walk_to", target_object="desk", action="walk_around", duration_sec=3.0),
+            SymbolicActionStep(kind="grasp", target_object="mug", hand="right", duration_sec=2.5),
+            SymbolicActionStep(kind="stow", target_object="mug", hand="right", duration_sec=2.0),
+            SymbolicActionStep(kind="walk_to", target_object=None, action="walk_forward", duration_sec=2.5),
+        ]
+    )
+    chunks = split_plan_into_chunks(plan, max_chunk_sec=5.5)
+    assert len(chunks) == 2
+    assert sum(s.duration_sec for c in chunks for s in c.steps) == 10.0
+
+    # Fake chunk 0 VRM JSON (30 frames)
+    chunk0 = {
+        "metadata": {"fps": 30, "n_frames": 30, "duration_sec": 1.0},
+        "hips_position": [[0.1 * i * 0.01, 0.96, 1.5 - 0.03 * i] for i in range(30)],
+        "vrm_humanoid_quats": {
+            "hips": [[0.0, 1.0, 0.0, 0.0]] * 30,
+            "spine": [[0.0, 0.0, 0.0, 1.0]] * 30,
+            "rightUpperArm": [[0.0, 0.0, 0.0, 1.0]] * 30,
+            "rightHand": [[0.0, 0.0, 0.0, 1.0]] * 30,
+        },
+        "tracked_joint_positions_m": {"RightHand": [[0.2, 0.9, 1.0]] * 30},
+        "foot_contacts": {"left_heel": [1.0] * 30, "right_heel": [1.0] * 30},
+        "interaction_events": [{"type": "grasp", "target_object": "mug", "start_frame": 10, "end_frame": 20}],
+    }
+    prefix_kfs, next_pos, _ = extract_prefix_keyframes_from_vrm_json(chunk0, overlap_frames=6)
+    assert len(prefix_kfs) == 6
+    assert prefix_kfs[0].frame == 0 and prefix_kfs[-1].frame == 5
+
+    scene2 = SceneStateInput(avatar_position=next_pos, avatar_yaw=math.pi)
+    req2 = PlanRequest(instruction="Continue", scene=scene2)
+    kimodo_req2, _ = compile_symbolic_plan_to_kimodo(chunks[1], scene2, req2, prefix_keyframes=prefix_kfs)
+    compiled_list, _ = compile_constraints_to_kimodo(kimodo_req2.constraints)
+    assert any(c["type"] == "fullbody" and len(c["frame_indices"]) >= 6 for c in compiled_list)
+
+    chunk1 = {
+        "metadata": {"fps": 30, "n_frames": 30, "duration_sec": 1.0},
+        "hips_position": [[0.0, 0.96, 0.63 - 0.03 * i] for i in range(30)],
+        "vrm_humanoid_quats": {
+            "hips": [[0.0, 1.0, 0.0, 0.0]] * 30,
+            "spine": [[0.0, 0.0, 0.0, 1.0]] * 30,
+            "rightUpperArm": [[0.0, 0.0, 0.0, 1.0]] * 30,
+            "rightHand": [[0.0, 0.0, 0.0, 1.0]] * 30,
+        },
+        "tracked_joint_positions_m": {"RightHand": [[0.2, 0.9, 0.5]] * 30},
+        "foot_contacts": {"left_heel": [1.0] * 30, "right_heel": [1.0] * 30},
+        "interaction_events": [{"type": "release", "target_object": "mug", "start_frame": 12, "end_frame": 20}],
+    }
+    stitched = stitch_vrm_motions([chunk0, chunk1], overlap_frames=6)
+    assert stitched["metadata"]["n_frames"] == 54  # 30 + 30 - 6 overlap
+    assert stitched["interaction_events"][1]["start_frame"] == 36  # 24 + 12
+
+
+
 

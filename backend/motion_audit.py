@@ -86,6 +86,67 @@ def _compute_foot_skate(vrm_json: Dict[str, Any], fps: float) -> Tuple[float, fl
     return round(ratio, 4), round(max_slip, 4)
 
 
+def _audit_wrist_twist(vrm_json: Dict[str, Any], events: List[Dict[str, Any]]) -> Tuple[float, List[AuditIssue]]:
+    """Detect excessive local wrist rotation (>70 deg) or sudden frame-to-frame wrist jumps (>40 deg) during interactions."""
+    quats = vrm_json.get("vrm_humanoid_quats") or {}
+    issues: List[AuditIssue] = []
+    global_max_deg = 0.0
+
+    for ev in events:
+        ev_type = str(ev.get("type") or "")
+        if ev_type not in ("grab", "grasp", "hold_at", "hold_ear", "release"):
+            continue
+        hand = "left" if ev.get("hand") == "left" else "right"
+        bone_key = "leftHand" if hand == "left" else "rightHand"
+        q_seq = quats.get(bone_key)
+        if not q_seq or len(q_seq) < 2:
+            continue
+
+        sf = max(0, int(ev.get("start_frame") or 0))
+        ef = min(len(q_seq) - 1, int(ev.get("end_frame") or sf))
+        if ef < sf:
+            continue
+
+        worst_deg = 0.0
+        worst_frame = sf
+        max_jump_deg = 0.0
+        prev_q: Optional[np.ndarray] = None
+        for f in range(sf, ef + 1):
+            q = np.asarray(q_seq[f], dtype=np.float64)
+            n = float(np.linalg.norm(q))
+            if n < 1e-6:
+                continue
+            q = q / n
+            angle_deg = math.degrees(2.0 * math.acos(min(1.0, abs(float(q[3])))))
+            if angle_deg > worst_deg:
+                worst_deg = angle_deg
+                worst_frame = f
+            if prev_q is not None:
+                dot = min(1.0, abs(float(np.dot(prev_q, q))))
+                jump_deg = math.degrees(2.0 * math.acos(dot))
+                if jump_deg > max_jump_deg:
+                    max_jump_deg = jump_deg
+            prev_q = q
+
+        global_max_deg = max(global_max_deg, worst_deg)
+        if worst_deg > 70.0 or max_jump_deg > 40.0:
+            target_obj = str(ev.get("target_object") or "object")
+            issues.append(
+                AuditIssue(
+                    code="WRIST_TWIST_EXCESSIVE",
+                    severity="error",
+                    frame=worst_frame,
+                    object_id=target_obj,
+                    message=(
+                        f"{hand} wrist rotation reaches {worst_deg:.1f} deg "
+                        f"(max step jump {max_jump_deg:.1f} deg) at frame {worst_frame} during {ev_type}:{target_obj}."
+                    ),
+                )
+            )
+
+    return round(global_max_deg, 2), issues
+
+
 def audit_vrm_motion(
     vrm_json: Dict[str, Any],
     scene: Optional[SceneStateInput] = None,
@@ -198,6 +259,10 @@ def audit_vrm_motion(
                     )
                 )
 
+    # 3b. Anatomical wrist-twist audit during object interactions
+    max_wrist_angle_deg, wrist_issues = _audit_wrist_twist(vrm_json, events)
+    issues.extend(wrist_issues)
+
     repaired_req: Optional[GenerationRequest] = None
     if original_request is not None and suggested_fixes:
         repaired_req = original_request.model_copy(deep=True)
@@ -222,6 +287,7 @@ def audit_vrm_motion(
             "collision_frames": float(collision_frames),
             "max_penetration_m": round(max_penetration_m, 4),
             "max_reach_dist_m": round(max_reach_dist_m, 4),
+            "max_wrist_angle_deg": max_wrist_angle_deg,
         },
         suggested_waypoint_fixes=suggested_fixes,
         repaired_request=repaired_req,

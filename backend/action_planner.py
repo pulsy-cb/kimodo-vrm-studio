@@ -158,6 +158,7 @@ class PlanRequest(BaseModel):
     cfg_weight: float = Field(default=2.0, ge=0.5, le=8.0)
     seed: int = Field(default=42, ge=0, le=999999)
     use_llm: bool = True
+    initial_held_objects: Dict[str, str] = Field(default_factory=dict)
 
 
 class SymbolicActionStep(BaseModel):
@@ -610,7 +611,7 @@ def compile_symbolic_plan_to_kimodo(
     cur_z = float(scene.avatar_position[2])
     cur_yaw = float(scene.avatar_yaw)
     posture: Literal["standing", "sitting", "lying"] = "standing"
-    held_object: Optional[str] = None
+    held_object: Optional[str] = next(iter(req.initial_held_objects.values()), None)
     held_object_rest_pos: Optional[List[float]] = None
     cur_time = 0.0
     cur_frame = 0
@@ -1128,6 +1129,7 @@ class PlanRefineRequest(BaseModel):
     cfg_weight: float = Field(default=2.0, ge=0.5, le=8.0)
     seed: int = Field(default=42, ge=0, le=999999)
     use_llm: bool = True
+    initial_held_objects: Dict[str, str] = Field(default_factory=dict)
 
 
 class PlanRefineResponse(BaseModel):

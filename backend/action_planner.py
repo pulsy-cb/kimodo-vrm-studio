@@ -416,7 +416,7 @@ def _approach_pose_for_object(
     if obj.id == "laptop":
         return (0.0, -0.55, math.pi)
     if obj.id == "chair":
-        return (0.0, -0.52, math.pi)
+        return (-0.56, -0.65, round(math.pi * 0.5, 4))
     if obj.is_bed or obj.id == "bed":
         return (round(ox - 0.75, 3), round(oz, 3), math.pi / 2.0)
 
@@ -674,7 +674,7 @@ def compile_symbolic_plan_to_kimodo(
             else:
                 if obj is not None:
                     hint_low = (step.prompt_hint or "").lower()
-                    if step.action == "walk_around" or "around" in hint_low or "contour" in hint_low:
+                    if not obj.graspable and (step.action == "walk_around" or "around" in hint_low or "contour" in hint_low):
                         ox, _, oz = [float(v) for v in obj.position]
                         hw = float(obj.dimensions_m[0]) * 0.5 + 0.50
                         hd = float(obj.dimensions_m[2]) * 0.5 + 0.45
@@ -695,8 +695,8 @@ def compile_symbolic_plan_to_kimodo(
                     exclude = set()
                     prompt = step.prompt_hint or f"A person {pace_verb} forward."
 
-                prefer_x: Optional[float] = None
-                if step_idx + 1 < len(plan.steps):
+                prefer_x: Optional[float] = float(obj.position[0]) if (obj is not None and obj.graspable) else None
+                if prefer_x is None and step_idx + 1 < len(plan.steps):
                     nxt_obj = _find_obj(scene, plan.steps[step_idx + 1].target_object)
                     if nxt_obj is not None:
                         prefer_x = float(nxt_obj.position[0])
@@ -1052,6 +1052,16 @@ def compile_symbolic_plan_to_kimodo(
                     posture="sitting",
                 )
             )
+            if end_f > mid_f:
+                full_body_keyframes.append(
+                    FullBodyKeyframeInput(
+                        frame=end_f,
+                        pelvis_pos=[round(cur_x, 3), seat_y, round(cur_z, 3)],
+                        pelvis_yaw=round(sit_yaw, 4),
+                        posture="sitting",
+                    )
+                )
+                sparse_count += 1
             sparse_count += 1
             interaction_events.append(
                 InteractionEventSpec(

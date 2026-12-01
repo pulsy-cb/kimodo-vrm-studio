@@ -19,9 +19,16 @@ class FakeGenerator:
         total_dur = sum(float(s["duration_sec"]) for s in kimodo_req.get("segments") or [{"duration_sec": 2.0}])
         n_frames = max(15, int(round(total_dur * fps)))
 
-        wps = ((kimodo_req.get("constraints") or {}).get("root_2d_waypoints")) or [[0, 0.0, 1.5, math.pi]]
-        x0, z0 = float(wps[0][1]), float(wps[0][2])
-        x1, z1 = float(wps[-1][1]), float(wps[-1][2])
+        wps = ((kimodo_req.get("constraints") or {}).get("root_2d_waypoints")) or []
+        fbks = ((kimodo_req.get("constraints") or {}).get("full_body_keyframes")) or []
+        if wps:
+            x0, z0 = float(wps[0][1]), float(wps[0][2])
+            x1, z1 = float(wps[-1][1]), float(wps[-1][2])
+        elif fbks:
+            x0, z0 = float(fbks[0]["pelvis_pos"][0]), float(fbks[0]["pelvis_pos"][2])
+            x1, z1 = float(fbks[-1]["pelvis_pos"][0]), float(fbks[-1]["pelvis_pos"][2])
+        else:
+            x0, z0, x1, z1 = 0.0, 1.5, 0.0, 1.5
 
         hips = [
             [
@@ -35,7 +42,7 @@ class FakeGenerator:
             kf_f = max(0, min(n_frames - 1, int(kf["frame"])))
             ppos = kf["pelvis_pos"]
             for f in range(max(0, kf_f - 5), min(n_frames, kf_f + 6)):
-                hips[f] = [round(float(ppos[0]), 4), round(float(ppos[1]), 4), round(float(ppos[2]), 4)]
+                hips[f][1] = round(float(ppos[1]), 4)
 
         wrist_deg = float(self.wrist_angle_by_seed.get(seed, 10.0))
         half_rad = math.radians(wrist_deg) * 0.5

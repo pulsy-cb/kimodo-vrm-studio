@@ -930,8 +930,9 @@ export function resolveCharacterObjectCollisions(
     const deskTopObs = props.obstacleColliders.find((o) => o.id === "desk_top");
 
     // Place rootCollider at a safe outside start point and use Rapier KinematicCharacterController to slide around chair/desk
+    // Use a deterministic -X dead-zone bias near x = 0 so walking straight toward the chair never flip-flops left <-> right.
     const safeStart = {
-      x: curHips.x >= 0 ? Math.max(0.58, curHips.x) : Math.min(-0.58, curHips.x),
+      x: Math.abs(curHips.x) < 0.08 ? -0.58 : (curHips.x >= 0 ? Math.max(0.58, curHips.x) : Math.min(-0.58, curHips.x)),
       y: 0.55,
       z: curHips.z,
     };
@@ -960,7 +961,7 @@ export function resolveCharacterObjectCollisions(
       );
       const moved = rig.characterController.computedMovement();
       const kccX = safeStart.x + moved.x;
-      const resolvedX = kccX >= 0 ? Math.max(0.53, kccX) : Math.min(-0.53, kccX);
+      const resolvedX = Math.abs(kccX) < 0.08 ? -0.53 : (kccX >= 0 ? Math.max(0.53, kccX) : Math.min(-0.53, kccX));
       const dx = resolvedX - curHips.x;
       if (Math.abs(dx) > 0.002) {
         hipsNode.position.x = resolvedX;

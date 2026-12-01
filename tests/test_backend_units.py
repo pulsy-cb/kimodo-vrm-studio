@@ -640,5 +640,60 @@ def test_chunked_split_prefix_ik_and_stitch():
     assert stitched["interaction_events"][1]["start_frame"] == 36  # 24 + 12
 
 
+def test_salto_and_teleport_audit_and_banknote_walk_side():
+    from backend.action_planner import (
+        PlanRequest,
+        SceneObjectState,
+        SceneStateInput,
+        SymbolicActionPlan,
+        SymbolicActionStep,
+        compile_symbolic_plan_to_kimodo,
+        default_studio_objects,
+    )
+    from backend.motion_audit import audit_vrm_motion
+
+    # 1. Audit catches PELVIS_FLIP_SALTO and PELVIS_TELEPORT_SPEED
+    flip_q = R.from_euler("YXZ", [0.0, 0.0, 120.0], degrees=True).as_quat().tolist()
+    bad_vrm = {
+        "metadata": {"fps": 30},
+        "hips_position": [[0.0, 0.96, 1.5]] * 10 + [[0.8, 0.96, 1.5]] * 10,  # 24 m/s jump!
+        "vrm_humanoid_quats": {"hips": [[0.0, 0.0, 0.0, 1.0]] * 10 + [flip_q] * 10},
+        "interaction_events": [],
+    }
+    rep = audit_vrm_motion(bad_vrm)
+    codes = {i.code for i in rep.issues}
+    assert "PELVIS_TELEPORT_SPEED" in codes
+    assert "PELVIS_FLIP_SALTO" in codes
+    assert rep.metrics["max_pelvis_speed_mps"] > 10.0
+
+    # 2. walk_to targeting graspable banknote with "around" in prompt_hint must approach -X side (not +1.16)
+    objs = default_studio_objects() + [
+        SceneObjectState(
+            id="banknote",
+            label="Billet",
+            position=[-1.15, 0.015, -1.15],
+            dimensions_m=[0.15, 0.002, 0.07],
+            geometric_family="thin_sheet",
+            graspable=True,
+        )
+    ]
+    scene = SceneStateInput(avatar_position=[0.0, 0.0, 1.5], avatar_yaw=math.pi, objects=objs)
+    plan = SymbolicActionPlan(
+        steps=[
+            SymbolicActionStep(
+                kind="walk_to",
+                target_object="banknote",
+                action="walk_around",
+                duration_sec=3.0,
+                prompt_hint="Walking around the desk toward the banknote.",
+            )
+        ]
+    )
+    kreq, _ = compile_symbolic_plan_to_kimodo(plan, scene, PlanRequest(instruction="Walk", scene=scene, use_llm=False))
+    last_wp = kreq.constraints.root_2d_waypoints[-1]
+    assert last_wp[1] < -0.5, f"Expected -X side approach toward banknote, got {last_wp}"
+
+
+
 
 

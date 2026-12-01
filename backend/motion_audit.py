@@ -147,6 +147,69 @@ def _audit_wrist_twist(vrm_json: Dict[str, Any], events: List[Dict[str, Any]]) -
     return round(global_max_deg, 2), issues
 
 
+def _audit_pelvis_flips_and_teleports(
+    vrm_json: Dict[str, Any],
+    events: List[Dict[str, Any]],
+    fps: float,
+) -> Tuple[float, List[AuditIssue]]:
+    """Detect unnatural pelvis flips/saltos (outside lie/jump) and sudden pelvis teleportation."""
+    from scipy.spatial.transform import Rotation as R
+
+    hips = np.asarray(vrm_json.get("hips_position") or [], dtype=np.float64)
+    hq = np.asarray((vrm_json.get("vrm_humanoid_quats") or {}).get("hips") or [], dtype=np.float64)
+    n_frames = int(hips.shape[0]) if hips.ndim == 2 else 0
+    issues: List[AuditIssue] = []
+    max_speed_mps = 0.0
+
+    if n_frames >= 2:
+        horiz_speeds = np.linalg.norm(np.diff(hips[:, [0, 2]], axis=0), axis=-1) * fps
+        max_speed_mps = float(np.max(horiz_speeds))
+        if max_speed_mps > 4.5:
+            worst_f = int(np.argmax(horiz_speeds))
+            issues.append(
+                AuditIssue(
+                    code="PELVIS_TELEPORT_SPEED",
+                    severity="error",
+                    frame=worst_f,
+                    message=f"Pelvis horizontal speed reaches {max_speed_mps:.2f} m/s at frame {worst_f} (> 4.5 m/s).",
+                )
+            )
+
+    exempt_frames = set()
+    for ev in events:
+        if ev.get("type") in ("lie", "jump"):
+            sf = max(0, int(ev.get("start_frame") or 0) - 10)
+            ef = int(ev.get("end_frame") or sf) + 10
+            exempt_frames.update(range(sf, ef + 1))
+
+    if hq.ndim == 2 and hq.shape[1] == 4:
+        worst_tilt = 0.0
+        worst_f = -1
+        for f in range(len(hq)):
+            if f in exempt_frames:
+                continue
+            q = hq[f]
+            n = float(np.linalg.norm(q))
+            if n < 1e-6:
+                continue
+            up_y = float(R.from_quat(q / n).apply([0.0, 1.0, 0.0])[1])
+            tilt = math.degrees(math.acos(max(-1.0, min(1.0, up_y))))
+            if tilt > worst_tilt:
+                worst_tilt = tilt
+                worst_f = f
+        if worst_tilt > 55.0 and worst_f >= 0:
+            issues.append(
+                AuditIssue(
+                    code="PELVIS_FLIP_SALTO",
+                    severity="error",
+                    frame=worst_f,
+                    message=f"Pelvis tilted {worst_tilt:.1f} deg at frame {worst_f} (unwanted flip/salto).",
+                )
+            )
+
+    return round(max_speed_mps, 3), issues
+
+
 def audit_vrm_motion(
     vrm_json: Dict[str, Any],
     scene: Optional[SceneStateInput] = None,
@@ -263,6 +326,10 @@ def audit_vrm_motion(
     max_wrist_angle_deg, wrist_issues = _audit_wrist_twist(vrm_json, events)
     issues.extend(wrist_issues)
 
+    # 3c. Pelvis flip/salto and teleport speed audit
+    max_pelvis_speed_mps, pelvis_issues = _audit_pelvis_flips_and_teleports(vrm_json, events, fps)
+    issues.extend(pelvis_issues)
+
     repaired_req: Optional[GenerationRequest] = None
     if original_request is not None and suggested_fixes:
         repaired_req = original_request.model_copy(deep=True)
@@ -288,6 +355,7 @@ def audit_vrm_motion(
             "max_penetration_m": round(max_penetration_m, 4),
             "max_reach_dist_m": round(max_reach_dist_m, 4),
             "max_wrist_angle_deg": max_wrist_angle_deg,
+            "max_pelvis_speed_mps": max_pelvis_speed_mps,
         },
         suggested_waypoint_fixes=suggested_fixes,
         repaired_request=repaired_req,

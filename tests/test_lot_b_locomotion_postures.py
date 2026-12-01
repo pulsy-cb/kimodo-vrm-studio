@@ -111,7 +111,7 @@ def test_dynamic_sit_barstool_and_lie_futon():
         scene,
         req,
     )
-    assert len(sit_kreq.constraints.full_body_keyframes) == 1
+    assert len(sit_kreq.constraints.full_body_keyframes) == 2
     assert sit_kreq.constraints.full_body_keyframes[0].pelvis_pos[1] == 0.624
 
     lie_kreq, _ = compile_symbolic_plan_to_kimodo(

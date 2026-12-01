@@ -285,14 +285,12 @@ def _default_model_capabilities() -> Dict[str, Dict[str, Any]]:
     secrets=[hf_secret],
     timeout=900,
     scaledown_window=300,
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
 )
 class KimodoL4Worker:
     """Dedicated NVIDIA L4 GPU worker executing Kimodo diffusion + C++ foot-skate cleanup."""
 
-    @modal.enter(snap=True)
-    def setup_snapshot(self) -> None:
+    @modal.enter()
+    def setup(self) -> None:
         import torch
         from kimodo.model.load_model import load_model
 
@@ -315,7 +313,7 @@ class KimodoL4Worker:
         self.model_capabilities: Dict[str, Dict[str, Any]] = _default_model_capabilities()
 
         soma_model = load_model(modelname="Kimodo-SOMA-RP-v1.2", device=self.device)
-        # Ensure LLM2Vec text encoder is loaded from /data/hf_cache into L4 VRAM once before snapshot
+        # Ensure LLM2Vec text encoder is loaded from /data/hf_cache into L4 VRAM once at startup
         _ = soma_model.text_encoder(["A person stands still."])
         self.models["soma"] = soma_model
         self.shared_text_encoder = soma_model.text_encoder
@@ -324,13 +322,6 @@ class KimodoL4Worker:
         # Probe Kimodo-SMPLX-RP-v1 entitlement honestly without silent fallback
         self.model_capabilities["smplx"] = _probe_smplx_capability(loaded_on_gpu=False)
         self.startup_sec = round(time.time() - t0, 2)
-
-    @modal.enter(snap=False)
-    def on_restore(self) -> None:
-        try:
-            vol.reload()
-        except Exception:
-            pass
         self._write_gpu_health()
         vol.commit()
 

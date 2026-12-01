@@ -13,11 +13,62 @@ export interface HeldAttachment {
   objInHand: THREE.Matrix4;
 }
 
+export interface HoldPalmTarget {
+  desiredPalmNormalWorld: THREE.Vector3;
+  desiredDistalWorld: THREE.Vector3;
+}
+
+function smoothstepRamp(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge0 ? 1.0 : 0.0;
+  const t = Math.max(0.0, Math.min(1.0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3.0 - 2.0 * t);
+}
+
+/**
+ * Smooth [0..1] entry/exit ramp weight for hold palm orientation:
+ * ramps up over [grabFrame - rampFrames, grabFrame] and down over [releaseFrame, releaseFrame + rampFrames].
+ */
+export function computeHoldPalmRamp(
+  frameIdx: number,
+  grabFrame: number,
+  releaseFrame: number,
+  rampFrames = 10,
+): number {
+  const wIn = smoothstepRamp(grabFrame - rampFrames, grabFrame, frameIdx);
+  const wOut = 1.0 - smoothstepRamp(releaseFrame, releaseFrame + rampFrames, frameIdx);
+  return Math.max(0.0, Math.min(1.0, Math.min(wIn, wOut)));
+}
+
 export class GraspContactSolver {
   private cache = new Map<string, HeldAttachment>();
+  private palmTargetCache = new Map<string, HoldPalmTarget>();
 
   public clear(): void {
     this.cache.clear();
+    this.palmTargetCache.clear();
+  }
+
+  public getOrCaptureHoldPalmTarget(
+    key: string,
+    computeFn: () => HoldPalmTarget,
+  ): HoldPalmTarget {
+    const cached = this.palmTargetCache.get(key);
+    if (cached) {
+      return {
+        desiredPalmNormalWorld: cached.desiredPalmNormalWorld.clone(),
+        desiredDistalWorld: cached.desiredDistalWorld.clone(),
+      };
+    }
+    const computed = computeFn();
+    const stored: HoldPalmTarget = {
+      desiredPalmNormalWorld: computed.desiredPalmNormalWorld.clone(),
+      desiredDistalWorld: computed.desiredDistalWorld.clone(),
+    };
+    this.palmTargetCache.set(key, stored);
+    return {
+      desiredPalmNormalWorld: stored.desiredPalmNormalWorld.clone(),
+      desiredDistalWorld: stored.desiredDistalWorld.clone(),
+    };
   }
 
   public captureAtContact(

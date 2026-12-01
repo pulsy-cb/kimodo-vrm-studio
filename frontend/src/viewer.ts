@@ -143,17 +143,13 @@ async function bootstrap(): Promise<void> {
     }
     dynamicProps.length = 0;
 
-    const events = vrmJson.interaction_events ?? [];
-    const seen = new Set<string>();
-    for (const ev of events) {
-      const id = ev.target_object;
-      if (!id || BUILTIN_OBJECTS.has(id) || seen.has(id)) continue;
-      if (ev.type !== "grasp" && ev.type !== "grab" && ev.type !== "touch") continue;
-      seen.add(id);
-
-      const pos = ev.target_position ?? [0.0, 0.015, 0.0];
+    const spawnDynamicProp = (
+      id: string,
+      pos: [number, number, number],
+      isPinch: boolean,
+    ): void => {
       let propObj: THREE.Object3D;
-      if (ev.grip_family === "pinch" || /banknote|billet|bill|note|money|card/i.test(id)) {
+      if (isPinch || /banknote|billet|bill|note|money|card/i.test(id)) {
         const group = new THREE.Group();
         const base = new THREE.Mesh(
           new THREE.BoxGeometry(0.16, 0.004, 0.075),
@@ -187,6 +183,24 @@ async function bootstrap(): Promise<void> {
       propObj.userData.restQuaternion = propObj.quaternion.clone();
       scene.add(propObj);
       dynamicProps.push(propObj);
+    };
+
+    const events = vrmJson.interaction_events ?? [];
+    const seen = new Set<string>();
+    for (const ev of events) {
+      const id = ev.target_object;
+      if (!id || BUILTIN_OBJECTS.has(id) || seen.has(id)) continue;
+      if (ev.type !== "grasp" && ev.type !== "grab" && ev.type !== "touch") continue;
+      seen.add(id);
+      spawnDynamicProp(id, ev.target_position ?? [0.0, 0.015, 0.0], ev.grip_family === "pinch");
+    }
+
+    for (const id of Object.keys(vrmJson.prop_tracks ?? {})) {
+      if (!id || BUILTIN_OBJECTS.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      const track = vrmJson.prop_tracks?.[id];
+      const pos = track?.pos?.[0] ?? [0.0, 0.015, 0.0];
+      spawnDynamicProp(id, pos, false);
     }
   };
 

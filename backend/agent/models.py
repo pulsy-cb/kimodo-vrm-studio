@@ -112,4 +112,5 @@ class ContactReport(BaseModel):
     hand_to_target_at_contact_cm: float = 0.0
     max_furniture_penetration_cm: float = 0.0
     foot_skate_ratio: float = 0.0
+    palm_off_deg: float = 0.0
     penetration_frames: List[Dict[str, Any]] = Field(default_factory=list)

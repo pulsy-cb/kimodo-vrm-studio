@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.agent.config import DATA_DIR, OVERLAP_FRAMES
 from backend.agent.db import AgentDB
+from backend.agent.prop_tracks import build_prop_tracks
 from backend.chunked_motion import stitch_vrm_motions
 
 
@@ -67,6 +68,7 @@ class PhaseStore:
                 raise ValueError(f"Phase {ph['idx']} has no selected ready motion.")
             chunks.append(m)
         stitched = stitch_vrm_motions(chunks, overlap_frames=overlap_frames)
+        stitched["prop_tracks"] = build_prop_tracks(stitched)
         out_path = self.scenario_dir(scenario_id) / "final_motion.json"
         out_path.write_text(json.dumps(stitched), encoding="utf-8")
         self.db.update_scenario(scenario_id, final_motion_path=str(out_path))

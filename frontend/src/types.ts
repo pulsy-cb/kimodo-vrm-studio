@@ -48,6 +48,13 @@ export interface VrmMotionData {
     right_toe: number[];
   };
   interaction_events: InteractionEvent[];
+  prop_tracks?: Record<string, PropTrackData>;
+}
+
+export interface PropTrackData {
+  pos: [number, number, number][];
+  quat: [number, number, number, number][];
+  state: string[];
 }
 
 export interface ScenarioTrackEntry {

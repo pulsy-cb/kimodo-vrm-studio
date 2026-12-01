@@ -19,6 +19,7 @@ import {
   buildAvatarInteractionProfile,
 } from "./avatarInteractionProfile";
 import { resolveCharacterObjectCollisions } from "./collisionSystem";
+import { computeHoldPalmRamp, GraspContactSolver } from "./graspContactSolver";
 import {
   AnatomicalPalmBasis,
   applyAnatomicalFingerCurl,
@@ -317,6 +318,7 @@ export type V2InteractionModeId =
 
 export class InteractionController {
   private avatarProfileCache = new WeakMap<VRM, AvatarInteractionProfile>();
+  private graspContactSolver = new GraspContactSolver();
   public v2Mode: V2InteractionModeId = "auto_scenario";
   public customObjectId = "smartphone";
   public customActionId: InteractionActionId = "call_ear";
@@ -377,6 +379,16 @@ export class InteractionController {
       matchingRelease?: InteractionEvent;
       isStowTarget: boolean;
     }> = [];
+
+    const LEGACY_OBJECTS = new Set(["smartphone", "laptop", "chair", "bed"]);
+    const resolveGenericProp = (objId: string): THREE.Object3D | null => {
+      if (objId === "mug") return props.mugMesh;
+      if (objId === "gamepad") return props.gamepadMesh;
+      if (objId === "sheet") return props.sheetMesh;
+      if (objId === "desk_button") return props.deskButtonGroup;
+      if (objId === "custom" || objId === "custom_prop") return props.customPropMesh;
+      return vrmA.scene.parent?.getObjectByName(objId) ?? null;
+    };
 
     if (ikEnabled && motionA) {
       const hipsNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.Hips);
@@ -598,21 +610,12 @@ export class InteractionController {
       }
 
       // 3b. Generic object interaction resolver for any non-hardcoded object (`mug`, `gamepad`, `sheet`, `desk_button`, custom props...)
-      const LEGACY_OBJECTS = new Set(["smartphone", "laptop", "chair", "bed"]);
-      const resolveGenericProp = (objId: string): THREE.Object3D | null => {
-        if (objId === "mug") return props.mugMesh;
-        if (objId === "gamepad") return props.gamepadMesh;
-        if (objId === "sheet") return props.sheetMesh;
-        if (objId === "desk_button") return props.deskButtonGroup;
-        if (objId === "custom" || objId === "custom_prop") return props.customPropMesh;
-        return vrmA.scene.parent?.getObjectByName(objId) ?? null;
-      };
-
       // Pre-pass: keep generic prop visibility and rest/released pose deterministic on any timeline seek
       const genericTargetIds = Array.from(
         new Set(events.map((e) => e.target_object).filter((id): id is string => Boolean(id) && !LEGACY_OBJECTS.has(id))),
       );
       for (const objId of genericTargetIds) {
+        if (motionA.prop_tracks?.[objId]) continue;
         const propObj = resolveGenericProp(objId);
         if (!propObj) continue;
         const graspEv = events.find(
@@ -725,12 +728,39 @@ export class InteractionController {
         if (ikW > 0.005) {
           assistUpperBodyReach(vrmA, upperBone, lowerBone, handBone, handGoal, ikW);
 
-          const desiredDistalWorld = handGoal.clone().sub(shoulderWorld);
-          if (desiredDistalWorld.lengthSq() < 1e-5) {
-            desiredDistalWorld.set(0, 0, -1);
-          } else {
-            desiredDistalWorld.normalize();
-          }
+          const computePalmTarget = () => {
+            const dWorld = handGoal.clone().sub(shoulderWorld);
+            if (dWorld.lengthSq() < 1e-5) {
+              dWorld.set(0, 0, -1);
+            } else {
+              dWorld.normalize();
+            }
+
+            const inward = hipsWorld.clone().sub(handGoal);
+            inward.y = 0;
+            if (inward.lengthSq() < 1e-5) {
+              inward.set(isLeft ? 1 : -1, 0, 0);
+            } else {
+              inward.normalize();
+            }
+
+            const pNormal = new THREE.Vector3(0, -1, 0);
+            if (handGoal.y >= 0.45) {
+              pNormal.copy(inward).add(new THREE.Vector3(0, -0.35, 0)).normalize();
+            }
+            return { desiredPalmNormalWorld: pNormal, desiredDistalWorld: dWorld };
+          };
+
+          const holdTarget =
+            ev.type !== "touch"
+              ? this.graspContactSolver.getOrCaptureHoldPalmTarget(
+                  `${scenarioId}:${ev.target_object}:${ev.start_frame}`,
+                  computePalmTarget,
+                )
+              : computePalmTarget();
+
+          const desiredDistalWorld = holdTarget.desiredDistalWorld.clone();
+          const desiredPalmNormalWorld = holdTarget.desiredPalmNormalWorld.clone();
 
           const inwardToHip = hipsWorld.clone().sub(handGoal);
           inwardToHip.y = 0;
@@ -740,10 +770,6 @@ export class InteractionController {
             inwardToHip.normalize();
           }
 
-          const desiredPalmNormalWorld = new THREE.Vector3(0, -1, 0);
-          if (handGoal.y >= 0.45) {
-            desiredPalmNormalWorld.copy(inwardToHip).add(new THREE.Vector3(0, -0.35, 0)).normalize();
-          }
           if (isStowTarget && matchingRelease) {
             const stowBlend = smoothstep(
               Math.max(ev.start_frame + 6, matchingRelease.start_frame - 20),
@@ -751,6 +777,19 @@ export class InteractionController {
               frameIdx,
             );
             desiredPalmNormalWorld.lerp(inwardToHip, stowBlend).normalize();
+          }
+
+          if (ev.type !== "touch") {
+            const palmRamp = computeHoldPalmRamp(frameIdx, ev.start_frame, ikWindowEnd, 10);
+            const handNodeCur = vrmA.humanoid.getNormalizedBoneNode(handBone);
+            if (palmRamp < 0.999 && handNodeCur) {
+              const qCurHand = new THREE.Quaternion();
+              handNodeCur.getWorldQuaternion(qCurHand);
+              const curPalm = basis.palmNormalLocal.clone().applyQuaternion(qCurHand).normalize();
+              const curDistal = basis.distalAxisLocal.clone().applyQuaternion(qCurHand).normalize();
+              desiredPalmNormalWorld.copy(curPalm).lerp(desiredPalmNormalWorld, palmRamp).normalize();
+              desiredDistalWorld.copy(curDistal).lerp(desiredDistalWorld, palmRamp).normalize();
+            }
           }
 
           const contactOffsetLocal =
@@ -789,7 +828,14 @@ export class InteractionController {
         vrmA.update(0);
         vrmA.scene.updateMatrixWorld(true);
 
-        if (propObj && ev.type !== "touch" && frameIdx >= ev.start_frame && frameIdx <= attachEnd && !isStowedNow) {
+        if (
+          propObj &&
+          !motionA.prop_tracks?.[ev.target_object] &&
+          ev.type !== "touch" &&
+          frameIdx >= ev.start_frame &&
+          frameIdx <= attachEnd &&
+          !isStowedNow
+        ) {
           activeGenericAttachments.push({
             ev,
             propObj,
@@ -804,8 +850,11 @@ export class InteractionController {
         }
       }
 
-      // 4. Floor anti-penetration clamp on standing/walking frames
-      if (!isSittingOrLying && hipsNode) {
+      // 4. Floor anti-penetration clamp on standing/walking frames (skip during active jump events)
+      const isJumping = events.some(
+        (ev) => ev.type === "jump" && frameIdx >= ev.start_frame && frameIdx <= ev.end_frame,
+      );
+      if (!isSittingOrLying && !isJumping && hipsNode) {
         const lFootNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.LeftFoot);
         const rFootNode = vrmA.humanoid.getNormalizedBoneNode(VRMHumanBoneName.RightFoot);
         const lfPos = new THREE.Vector3();
@@ -914,6 +963,30 @@ export class InteractionController {
         att.propObj.scale.set(1, 1, 1);
       }
       att.propObj.updateMatrixWorld(true);
+    }
+
+    if (motionA?.prop_tracks) {
+      for (const [objId, track] of Object.entries(motionA.prop_tracks)) {
+        const propObj = resolveGenericProp(objId);
+        if (!propObj || !track.pos?.length) continue;
+        const f = Math.max(0, Math.min(track.pos.length - 1, frameIdx));
+        const state = track.state?.[f] ?? "resting";
+        if (state === "stowed") {
+          propObj.visible = false;
+        } else {
+          const p = track.pos[f];
+          const q = track.quat?.[f];
+          propObj.visible = true;
+          propObj.scale.set(1, 1, 1);
+          if (p && p.length === 3) {
+            propObj.position.set(p[0], p[1], p[2]);
+          }
+          if (q && q.length === 4) {
+            propObj.quaternion.set(q[0], q[1], q[2], q[3]);
+          }
+          propObj.updateMatrixWorld(true);
+        }
+      }
     }
 
     // 7. Update Smartphone transform & Rapier3D RigidBody deterministically (`GrabManager`)

@@ -84,6 +84,7 @@ def score_version(audit: MotionAuditReport, contacts: ContactReport, pose: PoseR
     s -= 0.5 * max(0.0, float(pose.max_wrist_twist_deg) - 35.0)
     s -= 2.0 * float(contacts.max_furniture_penetration_cm)
     s -= 1.5 * max(0.0, float(contacts.hand_to_target_at_contact_cm) - 3.0)
+    s -= 0.35 * max(0.0, float(contacts.palm_off_deg) - 25.0)
     s -= 30.0 * float(audit.metrics.get("foot_skate_ratio", 0.0))
     return round(s, 2)
 

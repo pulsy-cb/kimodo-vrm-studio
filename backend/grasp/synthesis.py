@@ -94,3 +94,97 @@ def synthesize_grasp(obj: Any, avatar_xz: Tuple[float, float], hand: Literal["le
         pelvis_height=pelvis,
         finger_profile=profile,
     )
+
+
+class TwoHandGraspPlan(BaseModel):
+    object_id: str
+    left_wrist_position: List[float]
+    left_wrist_rotation_quat: List[float]
+    right_wrist_position: List[float]
+    right_wrist_rotation_quat: List[float]
+    pelvis_height: float
+    grip_family: str = "two_hand"
+
+
+class HingeArcPlan(BaseModel):
+    object_id: str
+    hinge_pivot: List[float]
+    hinge_axis: List[float]
+    open_angle_deg: float
+    waypoints: List[List[float]]
+
+
+def synthesize_two_hand_carry(obj: Any, avatar_xz: Tuple[float, float]) -> TwoHandGraspPlan:
+    """Synthesize symmetric two-hand lateral carry targets on opposite ±w/2 faces."""
+    ox, oy, oz = [float(v) for v in obj.position]
+    w, h, _ = [float(v) for v in obj.dimensions_m]
+
+    to_obj = np.array([ox - float(avatar_xz[0]), 0.0, oz - float(avatar_xz[1])], dtype=np.float64)
+    n_to = float(np.linalg.norm(to_obj))
+    to_obj = np.array([0.0, 0.0, -1.0], dtype=np.float64) if n_to < 1e-6 else to_obj / n_to
+
+    up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    right_lat = np.cross(to_obj, up)
+    n_lat = float(np.linalg.norm(right_lat))
+    right_lat = np.array([1.0, 0.0, 0.0], dtype=np.float64) if n_lat < 1e-6 else right_lat / n_lat
+
+    center = np.array([ox, oy + h * 0.5, oz], dtype=np.float64)
+    left_wrist = center - right_lat * (w * 0.5)
+    right_wrist = center + right_lat * (w * 0.5)
+
+    # Inward-facing palms: left palm normal = +right_lat, right palm normal = -right_lat
+    left_x = to_obj
+    left_y = -right_lat
+    left_z = np.cross(left_x, left_y)
+    left_q = _quat_from_basis(left_x, left_y, left_z)
+
+    right_x = -to_obj
+    right_y = right_lat
+    right_z = np.cross(right_x, right_y)
+    right_q = _quat_from_basis(right_x, right_y, right_z)
+
+    pelvis = 0.55 if oy < 0.45 else 0.96
+
+    return TwoHandGraspPlan(
+        object_id=str(obj.id),
+        left_wrist_position=[round(float(v), 4) for v in left_wrist],
+        left_wrist_rotation_quat=[round(float(v), 6) for v in left_q],
+        right_wrist_position=[round(float(v), 4) for v in right_wrist],
+        right_wrist_rotation_quat=[round(float(v), 6) for v in right_q],
+        pelvis_height=pelvis,
+    )
+
+
+def synthesize_hinge_arc(
+    obj: Any,
+    hinge_pivot: List[float],
+    hinge_axis: List[float],
+    open_angle_deg: float,
+    steps: int = 5,
+) -> HingeArcPlan:
+    """Generate world-space hand waypoints along a circular arc around hinge_pivot/hinge_axis."""
+    pivot = np.asarray(hinge_pivot, dtype=np.float64)
+    axis = np.asarray(hinge_axis, dtype=np.float64)
+    n_axis = float(np.linalg.norm(axis))
+    axis_unit = np.array([0.0, 1.0, 0.0], dtype=np.float64) if n_axis < 1e-8 else axis / n_axis
+
+    ox, oy, oz = [float(v) for v in obj.position]
+    _, h, _ = [float(v) for v in obj.dimensions_m]
+    p0 = np.array([ox, oy + h * 0.5, oz], dtype=np.float64)
+    rel0 = p0 - pivot
+
+    n_steps = max(1, int(steps))
+    waypoints: List[List[float]] = []
+    for i in range(n_steps):
+        frac = 1.0 if n_steps == 1 else float(i) / float(n_steps - 1)
+        theta = np.deg2rad(float(open_angle_deg) * frac)
+        p_i = R.from_rotvec(axis_unit * theta).apply(rel0) + pivot
+        waypoints.append([round(float(v), 4) for v in p_i])
+
+    return HingeArcPlan(
+        object_id=str(obj.id),
+        hinge_pivot=[round(float(v), 4) for v in pivot],
+        hinge_axis=[round(float(v), 6) for v in axis_unit],
+        open_angle_deg=float(open_angle_deg),
+        waypoints=waypoints,
+    )

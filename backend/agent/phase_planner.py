@@ -16,8 +16,8 @@ from backend.action_planner import (
 )
 from backend.agent.models import ConstraintSpec, PhasePlan, PhaseSpec, ScenarioSpec
 
-BOUNDARY_BEFORE = {"grasp", "stow", "place_on", "sit", "lie", "stand_up"}
-BOUNDARY_AFTER = {"grasp", "stow", "place_on"}
+BOUNDARY_BEFORE = {"grasp", "stow", "place_on", "sit", "lie", "stand_up", "jump"}
+BOUNDARY_AFTER = {"grasp", "stow", "place_on", "jump"}
 
 
 def resolve_scene_for_spec(spec: ScenarioSpec) -> SceneStateInput:
@@ -70,7 +70,7 @@ def split_into_phases(plan: SymbolicActionPlan) -> List[List[SymbolicActionStep]
 def _phase_name_and_goal(steps: List[SymbolicActionStep], idx: int) -> Tuple[str, str, List[str]]:
     primary = steps[0]
     for s in steps:
-        if s.kind in ("grasp", "stow", "place_on", "sit", "lie", "stand_up", "touch"):
+        if s.kind in ("grasp", "stow", "place_on", "sit", "lie", "stand_up", "touch", "jump"):
             primary = s
             break
     obj = primary.target_object or "area"
@@ -94,6 +94,12 @@ def _phase_name_and_goal(steps: List[SymbolicActionStep], idx: int) -> Tuple[str
             f"place_{clean_obj}",
             f"Place held object gently on {obj}.",
             ["wrist twist < 35 deg", "no furniture penetration"],
+        )
+    if primary.kind == "jump":
+        return (
+            f"jump_{idx}",
+            "Jump cleanly into the air and land balanced.",
+            ["airborne apex > 1.15m", "no furniture penetration"],
         )
     if primary.kind == "walk_to":
         if primary.action == "walk_around":
@@ -161,10 +167,48 @@ async def plan_scenario_phases(
 
     grouped = split_into_phases(sym_plan)
 
-    # Enforce hard `goto` constraint: ensure a final walk_to step exists
+    # Enforce hard `path` constraint: attach path_waypoints and pace onto first walk_to step (or prepend one)
+    path_constraints = [c for c in spec.constraints if c.type == "path" and c.waypoints and len(c.waypoints) >= 2]
+    if path_constraints:
+        pc = path_constraints[0]
+        attached = False
+        for steps in grouped:
+            for s in steps:
+                if s.kind == "walk_to":
+                    s.path_waypoints = [list(pt) for pt in pc.waypoints]
+                    if pc.pace is not None:
+                        s.pace = pc.pace
+                    attached = True
+                    break
+            if attached:
+                break
+        if not attached:
+            path_dur = max(1.5, min(5.5, float(pc.waypoints[-1][0]) or 2.5))
+            grouped.insert(
+                0,
+                [
+                    SymbolicActionStep(
+                        kind="walk_to",
+                        target_object=None,
+                        action="walk_forward",
+                        duration_sec=path_dur,
+                        pace=pc.pace,
+                        path_waypoints=[list(pt) for pt in pc.waypoints],
+                    )
+                ],
+            )
+
+    # Enforce hard `goto` constraint: ensure a final walk_to step exists & propagate pace
     goto_constraints = [c for c in spec.constraints if c.type == "goto" and c.position]
     if goto_constraints and grouped[-1][-1].kind != "walk_to":
         grouped.append([SymbolicActionStep(kind="walk_to", target_object=None, action="walk_forward", duration_sec=2.5)])
+    for c in spec.constraints:
+        if c.type == "goto" and c.pace is not None:
+            for steps in reversed(grouped):
+                walk_steps = [s for s in steps if s.kind == "walk_to"]
+                if walk_steps:
+                    walk_steps[-1].pace = c.pace
+                    break
 
     # Enforce `reach` time_sec window if provided
     for c in spec.constraints:
@@ -203,6 +247,10 @@ async def plan_scenario_phases(
             elif c.type == "reach" and any(s.kind == "grasp" and s.target_object == c.target for s in steps):
                 p_hard.append(c)
             elif c.type == "goto" and idx == len(grouped[:8]) - 1:
+                p_hard.append(c)
+            elif c.type == "path" and c.waypoints and len(c.waypoints) >= 2 and any(
+                s.kind == "walk_to" and s.path_waypoints is not None for s in steps
+            ):
                 p_hard.append(c)
 
         phases.append(

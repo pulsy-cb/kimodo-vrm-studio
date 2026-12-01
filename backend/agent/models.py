@@ -21,13 +21,15 @@ class ConstraintSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["goto", "reach", "avoid", "face", "hold_until", "duration"]
+    type: Literal["goto", "reach", "avoid", "face", "hold_until", "duration", "path"]
     target: Optional[str] = None
     position: Optional[List[float]] = None
     hand: Optional[Literal["left", "right"]] = None
     time_sec: Optional[List[float]] = None
     by_time_sec: Optional[float] = None
     objects: List[str] = Field(default_factory=list)
+    waypoints: Optional[List[List[float]]] = None
+    pace: Optional[Literal["slow", "walk", "jog", "run"]] = None
 
 
 class ScenarioSpec(BaseModel):

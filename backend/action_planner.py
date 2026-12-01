@@ -35,7 +35,7 @@ ENV_FILE = ROOT_DIR / ".env"
 
 GripFamily = Literal["power_wrap", "pinch", "handle_hook", "lateral_side", "two_hand", "surface_press"]
 TargetZone = Literal["near_head", "in_front_chest", "raised_high", "extended_forward", "at_waist", "at_object"]
-StepKind = Literal["motion", "walk_to", "grasp", "hold_or_use", "place_on", "stow", "touch", "sit", "lie", "stand_up"]
+StepKind = Literal["motion", "walk_to", "grasp", "hold_or_use", "place_on", "stow", "touch", "sit", "lie", "stand_up", "jump"]
 
 _LEGACY_KIND_MAP: Dict[str, str] = {
     "pick_up": "grasp",
@@ -53,6 +53,10 @@ _LEGACY_KIND_MAP: Dict[str, str] = {
     "walk": "walk_to",
     "walk_around": "walk_to",
     "walk_forward": "walk_to",
+    "run": "walk_to",
+    "jog": "walk_to",
+    "hop": "jump",
+    "leap": "jump",
 }
 
 
@@ -172,6 +176,9 @@ class SymbolicActionStep(BaseModel):
     action: Optional[str] = None
     duration_sec: float = Field(default=2.5, ge=1.0, le=10.0)
     prompt_hint: Optional[str] = None
+    pace: Optional[Literal["slow", "walk", "jog", "run"]] = None
+    path_waypoints: Optional[List[List[float]]] = None
+    jump_height_m: Optional[float] = None
 
     @field_validator("kind", mode="before")
     @classmethod
@@ -242,16 +249,18 @@ def _build_planner_system_prompt(scene: SceneStateInput) -> str:
         '{"steps": [{"kind": "...", "target_object": "...|null", "hand": "right|left|both|null", '
         '"grip_family": "power_wrap|pinch|handle_hook|lateral_side|two_hand|surface_press|null", '
         '"target_zone": "near_head|in_front_chest|raised_high|extended_forward|at_waist|at_object|null", '
+        '"pace": "slow|walk|jog|run|null", '
         '"action": "optional_tag|null", "duration_sec": 2.5, "prompt_hint": "vivid English motion description"}]}\n\n'
         "Allowed `kind` values:\n"
         "- `motion`: ANY freeform body motion without requiring an object (turn around, stretch, look around, crouch, wave, celebrate, dance, step back, continue walking, etc.). Put the full motion description in `prompt_hint`.\n"
-        "- `walk_to`: walk toward `target_object`, or set `target_object: null` with `action: \"walk_forward\"` or `\"walk_around\"` to continue walking forward or walk around an obstacle.\n"
+        "- `walk_to`: walk toward `target_object`, or set `target_object: null` with `action: \"walk_forward\"` or `\"walk_around\"` to continue walking forward or walk around an obstacle. Optional `pace` (`slow|walk|jog|run`) controls locomotion speed.\n"
         "- `grasp`: reach and pick up any graspable `target_object` (on a surface or on the floor).\n"
         "- `hold_or_use`: hold or use the held/target object at `target_zone` (e.g. `near_head` to listen/drink, `raised_high` to lift/shine, `in_front_chest` to read/inspect, `extended_forward` to point/hand over, `at_waist` to carry).\n"
         "- `place_on`: put the held object down on `target_object` (surface or original spot).\n"
         "- `stow`: put the currently held object into a pocket or bag at `at_waist`, freeing the hand.\n"
         "- `touch`: press or touch `target_object` (button, screen, keyboard).\n"
-        "- `sit` / `lie` / `stand_up`: posture transitions.\n\n"
+        "- `sit` / `lie` / `stand_up`: posture transitions.\n"
+        "- `jump`: jump into the air and land balanced.\n\n"
         "Rules:\n"
         "- Maximum 6 steps, total duration_sec across all steps MUST be <= 14.5 seconds (each step 1.5..5.0s).\n"
         "- If the user specifies a target total duration (e.g. '10 seconds'), make the sum of `duration_sec` across all steps match that duration closely (within ±0.5s).\n"
@@ -617,6 +626,14 @@ def compile_symbolic_plan_to_kimodo(
     cur_frame = 0
     sparse_count = len(full_body_keyframes)
 
+    PACE_SPEED_MPS = {"slow": 0.55, "walk": 0.90, "jog": 1.80, "run": 2.80}
+    PACE_PROMPT = {
+        "slow": "walks slowly",
+        "walk": "walks smoothly",
+        "jog": "jogs briskly",
+        "run": "runs energetically",
+    }
+
     if prefix_end_frame < 0:
         waypoints.append([0, round(cur_x, 3), round(cur_z, 3), round(cur_yaw, 4)])
     else:
@@ -633,40 +650,62 @@ def compile_symbolic_plan_to_kimodo(
         grip_fam = _infer_grip_family(obj, step.grip_family)
 
         if step.kind == "walk_to":
-            if obj is not None:
-                hint_low = (step.prompt_hint or "").lower()
-                if step.action == "walk_around" or "around" in hint_low or "contour" in hint_low:
-                    ox, _, oz = [float(v) for v in obj.position]
-                    hw = float(obj.dimensions_m[0]) * 0.5 + 0.50
-                    hd = float(obj.dimensions_m[2]) * 0.5 + 0.45
-                    # Pick the clearest side of the obstacle and walk past it
-                    tx = round(ox - hw if cur_x <= ox else ox + hw, 3)
-                    tz = round(oz - hd if cur_z >= oz else oz + hd, 3)
-                    tyaw = _yaw_between(tx, tz, tx, tz - 1.0 if cur_z >= oz else tz + 1.0)
-                    prompt = step.prompt_hint or f"A person walks smoothly around the {obj.label or obj.id}."
-                else:
-                    tx, tz, tyaw = _approach_pose_for_object(obj, cur_x, cur_z)
-                    prompt = step.prompt_hint or f"A person walks smoothly toward the {obj.label or obj.id} and comes to a natural stop."
-                exclude = {obj.id} if (obj.is_seat or obj.is_bed) else set()
+            pace_key = step.pace or "walk"
+            pace_verb = PACE_PROMPT[pace_key]
+            if step.path_waypoints and len(step.path_waypoints) >= 2:
+                pts = step.path_waypoints
+                prompt = step.prompt_hint or f"A person {pace_verb} along the planned path."
+                segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
+                for wp_idx, wp in enumerate(pts):
+                    t_sec, px, pz = float(wp[0]), float(wp[1]), float(wp[2])
+                    last_wp_f = int(waypoints[-1][0]) if waypoints else (start_f - 1)
+                    min_f = max(start_f, last_wp_f + 1)
+                    f = max(min_f, min(end_f, start_f + int(round(t_sec * fps))))
+                    if wp_idx < len(pts) - 1:
+                        nx, nz = float(pts[wp_idx + 1][1]), float(pts[wp_idx + 1][2])
+                        yaw = _yaw_between(px, pz, nx, nz)
+                    else:
+                        prev_x, prev_z = float(pts[wp_idx - 1][1]), float(pts[wp_idx - 1][2])
+                        yaw = _yaw_between(prev_x, prev_z, px, pz)
+                    waypoints.append([f, round(px, 3), round(pz, 3), round(yaw, 4)])
+                    sparse_count += 1
+                    cur_x, cur_z, cur_yaw = px, pz, yaw
+                posture = "standing"
             else:
-                dist = max(0.8, min(2.4, dur * 0.85))
-                tx = round(cur_x + math.sin(cur_yaw) * dist, 3)
-                tz = round(cur_z + math.cos(cur_yaw) * dist, 3)
-                tyaw = cur_yaw
-                exclude = set()
-                prompt = step.prompt_hint or "A person continues walking forward smoothly."
+                if obj is not None:
+                    hint_low = (step.prompt_hint or "").lower()
+                    if step.action == "walk_around" or "around" in hint_low or "contour" in hint_low:
+                        ox, _, oz = [float(v) for v in obj.position]
+                        hw = float(obj.dimensions_m[0]) * 0.5 + 0.50
+                        hd = float(obj.dimensions_m[2]) * 0.5 + 0.45
+                        # Pick the clearest side of the obstacle and walk past it
+                        tx = round(ox - hw if cur_x <= ox else ox + hw, 3)
+                        tz = round(oz - hd if cur_z >= oz else oz + hd, 3)
+                        tyaw = _yaw_between(tx, tz, tx, tz - 1.0 if cur_z >= oz else tz + 1.0)
+                        prompt = step.prompt_hint or f"A person {pace_verb} around the {obj.label or obj.id}."
+                    else:
+                        tx, tz, tyaw = _approach_pose_for_object(obj, cur_x, cur_z)
+                        prompt = step.prompt_hint or f"A person {pace_verb} toward the {obj.label or obj.id} and comes to a natural stop."
+                    exclude = {obj.id} if (obj.is_seat or obj.is_bed) else set()
+                else:
+                    dist = max(0.6, min(dur * PACE_SPEED_MPS[pace_key], 8.0))
+                    tx = round(cur_x + math.sin(cur_yaw) * dist, 3)
+                    tz = round(cur_z + math.cos(cur_yaw) * dist, 3)
+                    tyaw = cur_yaw
+                    exclude = set()
+                    prompt = step.prompt_hint or f"A person {pace_verb} forward."
 
-            prefer_x: Optional[float] = None
-            if step_idx + 1 < len(plan.steps):
-                nxt_obj = _find_obj(scene, plan.steps[step_idx + 1].target_object)
-                if nxt_obj is not None:
-                    prefer_x = float(nxt_obj.position[0])
-            routed = _route_around_obstacles((cur_x, cur_z), (tx, tz), scene, exclude_ids=exclude, prefer_x=prefer_x)
-            segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
-            sparse_count += _append_routed_waypoints(waypoints, (cur_x, cur_z), routed, start_f, end_f, tyaw)
-            cur_x, cur_z = routed[-1]
-            cur_yaw = tyaw
-            posture = "standing"
+                prefer_x: Optional[float] = None
+                if step_idx + 1 < len(plan.steps):
+                    nxt_obj = _find_obj(scene, plan.steps[step_idx + 1].target_object)
+                    if nxt_obj is not None:
+                        prefer_x = float(nxt_obj.position[0])
+                routed = _route_around_obstacles((cur_x, cur_z), (tx, tz), scene, exclude_ids=exclude, prefer_x=prefer_x)
+                segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
+                sparse_count += _append_routed_waypoints(waypoints, (cur_x, cur_z), routed, start_f, end_f, tyaw)
+                cur_x, cur_z = routed[-1]
+                cur_yaw = tyaw
+                posture = "standing"
 
         elif step.kind == "grasp":
             target_id = obj.id if obj else (step.target_object or "object")
@@ -700,12 +739,42 @@ def compile_symbolic_plan_to_kimodo(
                     if wp_f < mid_f:
                         waypoints.append([wp_f, round(cur_x, 3), round(cur_z, 3), round(cur_yaw, 4)])
 
-            hand: Literal["left", "right"] = "left" if step.hand == "left" else "right"
+            hand_mode: Literal["left", "right", "both"] = (
+                "both" if (step.hand == "both" and obj is not None) else ("left" if step.hand == "left" else "right")
+            )
+            hand: Literal["left", "right"] = "left" if hand_mode == "left" else "right"
             joint_name: Literal["left_hand", "right_hand"] = "left_hand" if hand == "left" else "right_hand"
-            prompt = step.prompt_hint or f"A person reaches out with their {hand} hand and picks up the {obj.label if obj else target_id}."
+            prompt = step.prompt_hint or (
+                f"A person reaches out with both hands and picks up the {obj.label if obj else target_id}."
+                if hand_mode == "both"
+                else f"A person reaches out with their {hand} hand and picks up the {obj.label if obj else target_id}."
+            )
             segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
 
-            if is_low_grasp:
+            if hand_mode == "both" and obj is not None:
+                ox, oy, oz = [float(v) for v in obj.position]
+                w, h, _ = [float(v) for v in obj.dimensions_m]
+                pelvis_y = 0.62 if posture == "sitting" else 0.96
+                left_grasp = [round(ox - w * 0.48, 3), round(oy + h * 0.5, 3), round(oz, 3)]
+                right_grasp = [round(ox + w * 0.48, 3), round(oy + h * 0.5, 3), round(oz, 3)]
+                left_lift = [left_grasp[0], round(left_grasp[1] + 0.16, 3), round(left_grasp[2] + 0.06, 3)]
+                right_lift = [right_grasp[0], round(right_grasp[1] + 0.16, 3), round(right_grasp[2] + 0.06, 3)]
+                for kf_frame, l_pos, r_pos in ((mid_f, left_grasp, right_grasp), (end_f, left_lift, right_lift)):
+                    for j_name, j_pos in (("left_hand", l_pos), ("right_hand", r_pos)):
+                        end_effectors.append(
+                            EndEffectorConstraintInput(
+                                joint=j_name,
+                                start_frame=kf_frame,
+                                end_frame=kf_frame,
+                                frame_step=1,
+                                position=j_pos,
+                                rotation_quat=[0.0, 0.0, 0.0, 1.0],
+                                pelvis_pos=[round(cur_x, 3), pelvis_y, round(cur_z, 3)],
+                                pelvis_yaw=round(cur_yaw, 4),
+                            )
+                        )
+                        sparse_count += 1
+            elif is_low_grasp:
                 crouch_pelvis_y = 0.50
                 ik_hand_pos = [round(target_pos[0], 3), round(max(target_pos[1], 0.16), 3), round(target_pos[2], 3)]
                 full_body_keyframes.append(
@@ -760,7 +829,7 @@ def compile_symbolic_plan_to_kimodo(
                 InteractionEventSpec(
                     type=ev_type,
                     target_object=target_id,
-                    hand=hand,
+                    hand=hand_mode,
                     start_frame=mid_f,
                     end_frame=end_f,
                     target_position=[round(v, 3) for v in target_pos],
@@ -961,15 +1030,25 @@ def compile_symbolic_plan_to_kimodo(
 
         elif step.kind == "sit":
             chair_pos = obj.position if obj else [0.0, 0.0, -0.65]
-            cur_x, cur_z, cur_yaw = float(chair_pos[0]), float(chair_pos[2]), math.pi
+            seat_y = (
+                0.48
+                if (obj is None or obj.id == "chair")
+                else round(max(0.32, min(0.75, float(obj.position[1]) + float(obj.dimensions_m[1]) * 0.52)), 3)
+            )
+            sit_yaw = (
+                math.pi
+                if (obj is None or obj.id == "chair")
+                else _yaw_between(float(obj.position[0]), float(obj.position[2]), cur_x, cur_z)
+            )
+            cur_x, cur_z, cur_yaw = float(chair_pos[0]), float(chair_pos[2]), sit_yaw
             posture = "sitting"
             prompt = step.prompt_hint or "A person sits down smoothly on the seat."
             segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
             full_body_keyframes.append(
                 FullBodyKeyframeInput(
                     frame=mid_f,
-                    pelvis_pos=[round(cur_x, 3), 0.48, round(cur_z, 3)],
-                    pelvis_yaw=round(cur_yaw, 4),
+                    pelvis_pos=[round(cur_x, 3), seat_y, round(cur_z, 3)],
+                    pelvis_yaw=round(sit_yaw, 4),
                     posture="sitting",
                 )
             )
@@ -980,12 +1059,27 @@ def compile_symbolic_plan_to_kimodo(
                     target_object=obj.id if obj else "chair",
                     start_frame=mid_f,
                     end_frame=end_f,
-                    target_position=[round(cur_x, 3), 0.48, round(cur_z, 3)],
+                    target_position=[round(cur_x, 3), seat_y, round(cur_z, 3)],
                 )
             )
 
         elif step.kind == "lie":
             bed_pos = obj.position if obj else [2.0, 0.50, 0.0]
+            bed_y = (
+                0.56
+                if (obj is None or obj.id == "bed")
+                else round(
+                    max(
+                        0.35,
+                        min(
+                            0.90,
+                            float(obj.position[1])
+                            + (0.06 if float(obj.position[1]) >= 0.4 else float(obj.dimensions_m[1])),
+                        ),
+                    ),
+                    3,
+                )
+            )
             cur_x, cur_z, cur_yaw = float(bed_pos[0]), float(bed_pos[2]), 0.0
             posture = "lying"
             prompt = step.prompt_hint or "A person lies down smoothly on the bed."
@@ -993,7 +1087,7 @@ def compile_symbolic_plan_to_kimodo(
             full_body_keyframes.append(
                 FullBodyKeyframeInput(
                     frame=mid_f,
-                    pelvis_pos=[round(cur_x, 3), 0.56, round(cur_z, 3)],
+                    pelvis_pos=[round(cur_x, 3), bed_y, round(cur_z, 3)],
                     pelvis_yaw=0.0,
                     posture="lying",
                 )
@@ -1005,7 +1099,52 @@ def compile_symbolic_plan_to_kimodo(
                     target_object=obj.id if obj else "bed",
                     start_frame=mid_f,
                     end_frame=end_f,
-                    target_position=[round(cur_x, 3), 0.56, round(cur_z, 3)],
+                    target_position=[round(cur_x, 3), bed_y, round(cur_z, 3)],
+                )
+            )
+
+        elif step.kind == "jump":
+            takeoff_f = min(mid_f - 1, start_f + 4)
+            land_f = max(mid_f + 1, end_f - 4)
+            apex_y = round(0.96 + min(0.65, max(0.20, float(step.jump_height_m or 0.38))), 3)
+            posture = "standing"
+            prompt = step.prompt_hint or "A person jumps energetically into the air and lands balanced."
+            segments.append(SegmentPrompt(prompt=prompt, duration_sec=dur, start_sec=round(cur_time, 3)))
+            full_body_keyframes.extend(
+                [
+                    FullBodyKeyframeInput(
+                        frame=takeoff_f,
+                        pelvis_pos=[round(cur_x, 3), 0.96, round(cur_z, 3)],
+                        pelvis_yaw=round(cur_yaw, 4),
+                        posture="standing",
+                    ),
+                    FullBodyKeyframeInput(
+                        frame=mid_f,
+                        pelvis_pos=[round(cur_x, 3), apex_y, round(cur_z, 3)],
+                        pelvis_yaw=round(cur_yaw, 4),
+                        posture="custom",
+                        joint_rotations={
+                            "LeftLeg": [-0.55, 0.0, 0.0],
+                            "RightLeg": [-0.55, 0.0, 0.0],
+                            "LeftShin": [0.95, 0.0, 0.0],
+                            "RightShin": [0.95, 0.0, 0.0],
+                        },
+                    ),
+                    FullBodyKeyframeInput(
+                        frame=land_f,
+                        pelvis_pos=[round(cur_x, 3), 0.96, round(cur_z, 3)],
+                        pelvis_yaw=round(cur_yaw, 4),
+                        posture="standing",
+                    ),
+                ]
+            )
+            sparse_count += 3
+            interaction_events.append(
+                InteractionEventSpec(
+                    type="jump",
+                    target_object="floor",
+                    start_frame=takeoff_f,
+                    end_frame=land_f,
                 )
             )
 
